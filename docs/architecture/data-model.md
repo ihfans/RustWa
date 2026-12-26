@@ -77,6 +77,7 @@ erDiagram
 | `user_totp` | - (per user; RLS: diri sendiri, platform) | `secret_encrypted` 🔐, `confirmed_at` (null = belum aktif), `last_used_step` (kode berlaku satu kali) | PK `user_id` |
 | `user_recovery_codes` | - (per user; RLS: diri sendiri, platform) | `code_hash` # (80 bit acak), `used_at` | PK (`user_id`, `code_hash`) |
 | `auth_challenges` | - (per user; RLS: diri sendiri, platform) | `purpose` (login/step_up/passkey_registration), `token_hash` #, `session_id`, `state`, `expires_at` (10 menit, sekali pakai) | unique `token_hash`; unique (`session_id`, `purpose`) |
+| `action_confirmations` | 🔒 | `api_key_id`, `action` (mis. `session.delete`), `resource_id`, `token_hash` #, `expires_at` (5 menit, sekali pakai) | PK (`tenant_id`, `api_key_id`, `action`, `resource_id`): satu yang terbuka per aksi |
 | `tenant_memberships` | 🔒 | `tenant_id`, `user_id`, `role` | unique (`tenant_id`, `user_id`) |
 | `tenant_invitations` | 🔒 (jalur platform hanya untuk membuka tautan dan mengirim email) | `email` (huruf kecil), `role`, `locale`, `invited_by`, `token_hash` # (null sampai email dikirim), `expires_at` (7 hari), `accepted_at`, `revoked_at` | unique `token_hash`; unique parsial (`tenant_id`, `email`) selama masih terbuka |
 | `password_resets` | - (per user; RLS: diri sendiri, platform) | `user_id` (null bila alamat tidak dikenal, agar jejaknya sama), `token_hash` #, `expires_at` (1 jam, sekali pakai) | unique `token_hash` |

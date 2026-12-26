@@ -50,6 +50,7 @@ Legend: ✅ done · 🚧 in progress · 🗓 planned
 | Identity | Per-tenant quotas (members, API keys, WhatsApp sessions, webhooks and media storage so far; message quotas are planned) | 🚧 |
 | Security | Envelope encryption for authenticator secrets, session keys and pairing data | ✅ |
 | Security | Master key rotation without downtime (`rustwa-server keys rewrap`) | ✅ |
+| Security | Confirmation token before an API key can delete a WhatsApp session | ✅ |
 | Messaging | Provider abstraction, capability model and sandbox provider | ✅ |
 | Messaging | WhatsApp sessions over the REST API: QR and code pairing, automatic reconnect, crash-safe takeover between workers and a dashboard page with live status (sandbox provider only so far) | 🚧 |
 | Messaging | Send and receive messages over the REST API: priorities, bulk requests, `Idempotency-Key`, delivery status, conversations (sandbox provider only so far) | 🚧 |

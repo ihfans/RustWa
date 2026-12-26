@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `DELETE /v1/sessions/{id}` with an API key has to be confirmed. The first request answers 409 `CONFIRMATION_REQUIRED` with a `confirmation_token` in `details`; repeat the request with that token in `X-RustWa-Confirmation`. A token works once, for 5 minutes, for that key and session only. It prevents accidents, not misuse of a stolen key, so grant `session.delete` only where it is needed. Nothing changes in the dashboard.
 - The server refuses to start when the loaded master keys cannot open every stored encryption key. `RUSTWA_ALLOW_UNREADABLE_KEYS=true` overrides this when a key is lost for good.
 - `rustwa-server backup` refuses database roles that are subject to row-level security. Use `rustwa_backup`.
 - Connections that do not send complete request headers within 75 seconds are closed.

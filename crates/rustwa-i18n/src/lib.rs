@@ -245,6 +245,10 @@ pub fn error_message(code: &str, locale: Locale) -> Option<&'static str> {
             "It is not known whether the message was sent. Check before sending it again.",
             "Belum diketahui apakah pesan terkirim. Periksa dulu sebelum mengirim ulang.",
         ),
+        "CONFIRMATION_REQUIRED" => (
+            "This cannot be undone. Send the request again with the confirmation token.",
+            "Tindakan ini tidak bisa dibatalkan. Kirim ulang permintaan dengan token konfirmasi.",
+        ),
         "MESSAGE_EXPIRED" => (
             "The message could not be sent in time and was dropped.",
             "Pesan tidak sempat terkirim pada waktunya dan dibatalkan.",

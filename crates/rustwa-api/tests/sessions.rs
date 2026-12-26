@@ -198,8 +198,113 @@ async fn an_api_key_pairs_with_a_code() {
     stop.cancel();
     supervisor.await.unwrap();
     c.post(&format!("{uri}/disconnect"), json!({})).await.ok();
-    // The permission of the key decides; it cannot confirm an identity.
-    c.delete(&uri).await.ok();
+    let d = c.delete(&uri).await.err(409, "CONFIRMATION_REQUIRED");
+    confirmed(&c, &d).delete(&uri).await.ok();
+    c.get(&uri).await.err(404, "NOT_FOUND");
+    f.cleanup().await;
+}
+
+fn confirmed(c: &Client, details: &Value) -> Client {
+    let token = details["confirmation_token"].as_str().unwrap();
+    c.with_header("x-rustwa-confirmation", token)
+}
+
+#[tokio::test]
+async fn an_api_key_confirms_before_deleting() {
+    let f = Fixture::ready().await;
+    let (a, b) = (f.tenant("alpha").await, f.tenant("beta").await);
+    f.member(a, "a@example.com", "owner").await;
+    f.member(b, "b@example.com", "owner").await;
+    let mut alice = f.login_step_up("a@example.com").await;
+    let mut bob = f.login_step_up("b@example.com").await;
+    let permissions = json!(["session.read", "session.create", "session.delete"]);
+    let mut keys = Vec::new();
+    let mut again = alice.clone();
+    for owner in [&mut alice, &mut again, &mut bob] {
+        let body = json!({"name": "ci", "permissions": permissions});
+        let key = owner.post("/v1/api-keys", body).await.ok();
+        keys.push(f.client().bearer(key["secret"].as_str().unwrap()));
+    }
+    let [mut key, other_key, foreign_key] = <[Client; 3]>::try_from(keys).ok().unwrap();
+    let mut uris = Vec::new();
+    for name in ["One", "Two"] {
+        let id = create(&mut key, name).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        uris.push(format!("/v1/sessions/{id}"));
+    }
+    let (one, two) = (uris[0].as_str(), uris[1].as_str());
+
+    let first = key.delete(one).await.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(first["reason"], "missing");
+    assert_eq!(first["action"], "session.delete");
+    assert_eq!(first["expires_in_seconds"], 300);
+    key.get(one).await.ok();
+
+    // Good for this session and this key only. Being refused elsewhere does not use it up.
+    for (mut c, uri) in [
+        (confirmed(&key, &first), two),
+        (confirmed(&other_key, &first), one),
+    ] {
+        let d = c.delete(uri).await.err(409, "CONFIRMATION_REQUIRED");
+        assert_eq!(d["reason"], "invalid");
+    }
+    // Another tenant does not learn that the session exists.
+    let mut foreign = confirmed(&foreign_key, &first);
+    foreign.delete(one).await.err(404, "NOT_FOUND");
+    let mut garbage = key.with_header("x-rustwa-confirmation", "cfm_wrong");
+    let d = garbage.delete(two).await.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(d["reason"], "invalid");
+
+    // Asking again replaces the token.
+    let second = key.delete(one).await.err(409, "CONFIRMATION_REQUIRED");
+    let stale = confirmed(&key, &first).delete(one).await;
+    let third = stale.err(409, "CONFIRMATION_REQUIRED");
+    assert_ne!(second["confirmation_token"], third["confirmation_token"]);
+
+    // It expires.
+    sqlx::query("UPDATE action_confirmations SET expires_at = now()")
+        .execute(f.sql())
+        .await
+        .unwrap();
+    let late = confirmed(&key, &third).delete(one).await;
+    let fourth = late.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(fourth["reason"], "invalid");
+
+    // A session in use is refused before anything is confirmed, and the token stays good.
+    let lease = |sql: &'static str| sqlx::query(sql).execute(f.sql());
+    lease("UPDATE sessions SET lease_owner = 'w', lease_expires_at = now() + interval '1 hour'")
+        .await
+        .unwrap();
+    let mut sure = confirmed(&key, &fourth);
+    let d = sure.delete(one).await.err(409, "CONFLICT");
+    assert_eq!(d["reason"], "session_in_use");
+    lease("UPDATE sessions SET lease_owner = NULL, lease_expires_at = NULL")
+        .await
+        .unwrap();
+    assert_eq!(f.audit_count("session.deleted").await, 0);
+
+    // Two at once: one deletion.
+    let mut twin = sure.clone();
+    let (x, y) = tokio::join!(sure.delete(one), twin.delete(one));
+    let mut codes = [x.code().to_owned(), y.code().to_owned()];
+    codes.sort();
+    assert_eq!(codes, ["NOT_FOUND", "OK"]);
+    assert_eq!(f.audit_count("session.deleted").await, 1);
+
+    let token = fourth["confirmation_token"].as_str().unwrap();
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM action_confirmations WHERE token_hash = sha256($1::text::bytea)",
+    )
+    .bind(token)
+    .fetch_one(f.sql())
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "a used token is gone");
+
+    // People confirm their identity instead.
+    alice.delete(two).await.ok();
     f.cleanup().await;
 }
 

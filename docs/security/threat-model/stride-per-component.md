@@ -70,6 +70,7 @@ Trust boundary: **TB1** internet ↔ edge; **TB2** edge ↔ proses aplikasi (ide
 | T-API-8 | I | XSS via data pihak luar (nama kontak, isi pesan) di dashboard | S/T | React escape default, larang `dangerouslySetInnerHTML`, CSP nonce + Trusted Types |
 | T-API-9 | T | Race condition: idempotency & kuota (dua request bersamaan) | S/S | Unique constraint `(tenant_id, key)` di `idempotency_keys`, kunci diklaim dalam transaksi yang sama dengan pesannya; hash permintaan mencegah kunci dipakai untuk permintaan lain (ada, teruji dengan permintaan bersamaan) |
 | T-API-10 | I | Enumerasi akun via pesan login/reset | S/R | Pesan generik, waktu respons seragam. Permintaan reset untuk alamat tak dikenal menempuh jalur, antrian, dan batas yang sama |
+| T-API-11 | D | Skrip dengan API key tidak sengaja menghapus sesi yang salah | S/T | Permintaan pertama dijawab `CONFIRMATION_REQUIRED` dengan token sekali pakai (5 menit) yang terikat ke API key, aksi, dan sesi itu; hanya hash yang disimpan (ada, teruji). **Sisa:** tidak menahan API key yang dicuri, karena pencuri bisa melakukan kedua langkah. Beri izin `session.delete` hanya kepada key yang membutuhkannya |
 
 ## 2. Autentikasi & sesi pengguna
 
@@ -106,7 +107,7 @@ Trust boundary: **TB1** internet ↔ edge; **TB2** edge ↔ proses aplikasi (ide
 | T-SES-2 | I | QR/pairing code bocor ke pihak tak berwenang | S/K | Hanya lewat `/v1/sessions/{id}/qr` dan `/pairing-code` untuk klien berpermission `session.connect`; di database terenkripsi DEK tenant, berlaku hitungan detik, dihapus begitu pairing selesai (ada, teruji). Event hanya memberi tahu bahwa ada data baru; tidak muncul di `Debug`/log dan kedaluwarsa (ada, teruji) |
 | T-SES-3 | D | Panic/loop satu sesi menjatuhkan proses | S/T | Task terisolasi, `catch_unwind` di batas task, `RUSTWA_WORKER_MAX_SESSIONS`, kuota `max_sessions` per tenant (ada, teruji); batas memori per sesi belum ada |
 | T-SES-4 | D | Badai reconnect membebani WhatsApp/infrastruktur | S/S | Backoff eksponensial + jitter, 30 kali berturut-turut lalu `FAILED`, lease diambil bertahap (ada) |
-| T-SES-5 | R | Penghapusan sesi tanpa jejak | R/S | Soft-delete yang langsung menghapus rahasia (ada); audit dan step-up untuk orang (ada); purge 30 hari (rencana) |
+| T-SES-5 | R | Penghapusan sesi tanpa jejak | R/S | Soft-delete yang langsung menghapus rahasia (ada); audit, step-up untuk orang, dan token konfirmasi untuk API key (ada, teruji); purge 30 hari (rencana) |
 
 ## 4a. Pesan & percakapan
 

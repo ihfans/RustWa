@@ -2,6 +2,7 @@
 //! tertanam.
 
 pub mod access;
+mod confirm;
 pub mod context;
 pub mod cookies;
 pub mod dashboard;

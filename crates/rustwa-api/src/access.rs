@@ -50,7 +50,8 @@ pub enum Access {
 
 impl Access {
     /// Additionally require a recent confirmation of the person's identity. An API key has nobody
-    /// to ask: where keys are accepted at all, the permission granted to the key decides.
+    /// to ask: where keys are accepted at all, the permission granted to the key decides. For
+    /// actions that cannot be undone the handler makes the key ask twice, see `confirm::require`.
     pub const fn with_step_up(self) -> RouteAccess {
         RouteAccess {
             access: self,
@@ -457,6 +458,11 @@ impl TenantAuth {
     /// The person or API key, for limits.
     pub fn caller(&self) -> Uuid {
         self.caller
+    }
+
+    /// The API key that is calling, `None` for a person.
+    pub fn api_key_id(&self) -> Option<Uuid> {
+        matches!(self.actor.0, ActorType::ApiKey).then_some(self.caller)
     }
 
     /// Audit entry of this caller in its tenant.

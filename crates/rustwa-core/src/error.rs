@@ -33,6 +33,7 @@ pub enum ErrorCode {
     SessionExpired,
     CsrfInvalid,
     StepUpRequired,
+    ConfirmationRequired,
     MfaRequired,
     MfaInvalid,
     MfaExpired,
@@ -81,6 +82,7 @@ impl ErrorCode {
         ErrorCode::SessionExpired,
         ErrorCode::CsrfInvalid,
         ErrorCode::StepUpRequired,
+        ErrorCode::ConfirmationRequired,
         ErrorCode::MfaRequired,
         ErrorCode::MfaInvalid,
         ErrorCode::MfaExpired,
@@ -129,6 +131,7 @@ impl ErrorCode {
             ErrorCode::SessionExpired => "SESSION_EXPIRED",
             ErrorCode::CsrfInvalid => "CSRF_INVALID",
             ErrorCode::StepUpRequired => "STEP_UP_REQUIRED",
+            ErrorCode::ConfirmationRequired => "CONFIRMATION_REQUIRED",
             ErrorCode::MfaRequired => "MFA_REQUIRED",
             ErrorCode::MfaInvalid => "MFA_INVALID",
             ErrorCode::MfaExpired => "MFA_EXPIRED",
@@ -181,6 +184,7 @@ impl ErrorCode {
             // An unknown result is not a 5xx: clients retry those on their own, and the message may
             // already be on its way.
             ErrorCode::Conflict
+            | ErrorCode::ConfirmationRequired
             | ErrorCode::SetupAlreadyCompleted
             | ErrorCode::SessionNotConnected
             | ErrorCode::SessionLoggedOut

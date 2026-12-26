@@ -594,9 +594,9 @@ pub async fn load_reference(
     REFERENCE.load(tx, kms, id).await
 }
 
-/// Delete a session that no worker holds. Queued messages fail. Its secrets are gone at once; the row stays for the
-/// history until it is purged. This does not unlink the phone: log out first.
-pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<(), Error> {
+/// Lock a session and check that it can be deleted: `NOT_FOUND`, or `CONFLICT` while a worker holds
+/// it.
+pub async fn lock_for_deletion(tx: &mut TenantTx, id: Uuid) -> Result<(), Error> {
     let tenant_id = tx.tenant_id();
     let leased: bool = sqlx::query_scalar(
         "SELECT COALESCE(lease_expires_at > now(), false) FROM sessions
@@ -611,6 +611,14 @@ pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<(), Error> {
     if leased {
         return Err(conflict("session_in_use"));
     }
+    Ok(())
+}
+
+/// Delete a session that no worker holds. Queued messages fail. Its secrets are gone at once; the row stays for the
+/// history until it is purged. This does not unlink the phone: log out first.
+pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<(), Error> {
+    lock_for_deletion(tx, id).await?;
+    let tenant_id = tx.tenant_id();
     rustwa_messaging::queue::abandon(tx, id).await?;
     sqlx::query(
         "UPDATE sessions

@@ -133,6 +133,12 @@ fn seed_sql(table: &str) -> &'static str {
         "notification_reads" => {
             "INSERT INTO notification_reads (tenant_id, user_id, read_up_to) VALUES ($1, $2, $3)"
         }
+        "action_confirmations" => {
+            "INSERT INTO action_confirmations (tenant_id, api_key_id, action, resource_id,
+                                               token_hash, expires_at)
+             SELECT $1, id, 'session.delete', $3, sha256('x'::bytea), now() FROM api_keys
+             WHERE tenant_id = $1 AND $2::uuid IS NOT NULL"
+        }
         "session_incidents" => {
             "INSERT INTO session_incidents (session_id, tenant_id, down_since)
              SELECT $3, $1, now() WHERE $2::uuid IS NOT NULL"
@@ -169,6 +175,7 @@ async fn world() -> World {
     assert!(tables.len() >= 7, "{tables:?}");
     // Rows of these refer to the ones before.
     let last = [
+        "action_confirmations",
         "conversations",
         "messages",
         "message_attempts",

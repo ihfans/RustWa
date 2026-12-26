@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use axum::extract::{Path, State};
-use http::{Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use rustwa_auth::with_meta;
 use rustwa_core::{Error, ErrorCode, IdPrefix};
 use rustwa_crypto::KeyManagementProvider;
@@ -22,6 +22,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::access::{Access, ApiRoutes, TenantAuth, display_id};
+use crate::confirm;
 use crate::error::ErrorEnvelope;
 use crate::extract::{ApiJson, Meta, Paging, invalid_field, paged, parse_id};
 use crate::routes::auth::Empty;
@@ -405,25 +406,34 @@ pub async fn update(
 }
 
 /// Delete a stopped session and its keys. This does not unlink the phone: disconnect with
-/// `logout` first. People need a recent confirmation of their identity.
+/// `logout` first. People need a recent confirmation of their identity. An API key has to ask
+/// twice: the first request answers `CONFIRMATION_REQUIRED` with `details.confirmation_token`, and
+/// the second one sends that token in `X-RustWa-Confirmation`. The token works once, for 5 minutes,
+/// and only for this key and session.
 #[utoipa::path(
     delete, path = "/v1/sessions/{id}", tag = "sessions", security(("session" = []), ("api_key" = [])),
-    params(("id" = String, Path, description = "Session ID (`ses_...`)")),
+    params(
+        ("id" = String, Path, description = "Session ID (`ses_...`)"),
+        ("X-RustWa-Confirmation" = Option<String>, Header, description = "API keys only: `confirmation_token` of the first answer")
+    ),
     responses(
         (status = 200, description = "Deleted", body = ApiResponse<Empty>),
         (status = 403, description = "STEP_UP_REQUIRED / FORBIDDEN", body = ErrorEnvelope),
         (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
-        (status = 409, description = "CONFLICT: `details.reason` is `session_in_use`; disconnect it first", body = ErrorEnvelope)
+        (status = 409, description = "CONFLICT: `details.reason` is `session_in_use`; disconnect it first. CONFIRMATION_REQUIRED: `details` has `reason` (`missing` or `invalid`), `action`, `confirmation_token` and `expires_in_seconds`", body = ErrorEnvelope)
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
     auth: TenantAuth,
     meta: Meta,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<ApiResponse<Empty>, ApiError> {
     let id = parse_id(IdPrefix::Session, &id)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
+    sessions::lock_for_deletion(&mut tx, id).await?;
+    let mut tx = confirm::require(tx, &auth, &headers, Permission::SessionDelete, id).await?;
     sessions::delete(&mut tx, id).await?;
     record(&mut tx, &auth, &meta, "session.deleted", id, &[]).await?;
     tx.commit().await?;

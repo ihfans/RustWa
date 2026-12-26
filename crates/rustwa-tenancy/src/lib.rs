@@ -9,6 +9,7 @@
 //! - Cross-tenant access goes through [`platform_tx`] only, and names its reason.
 
 pub mod audit_view;
+pub mod confirmations;
 mod context;
 pub mod invitations;
 pub mod members;
