@@ -408,6 +408,12 @@ impl Client {
     }
 }
 
+/// The client with the token of a `CONFIRMATION_REQUIRED` answer.
+pub fn confirmed(c: &Client, details: &Value) -> Client {
+    let token = details["confirmation_token"].as_str().unwrap();
+    c.with_header("x-rustwa-confirmation", token)
+}
+
 pub fn ref_id(prefix: IdPrefix, id: Uuid) -> String {
     PrefixedId::from_uuid(prefix, id).to_string()
 }

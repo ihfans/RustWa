@@ -2,7 +2,7 @@
 
 use axum::Extension;
 use axum::extract::{Path, Query, State};
-use http::{Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use rustwa_auth::with_meta;
 use rustwa_core::{Error, ErrorCode, IdPrefix};
 use rustwa_crypto::KeyManagementProvider;
@@ -20,6 +20,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::access::{Access, ApiRoutes, Principal, TenantAuth, display_id};
+use crate::confirm;
 use crate::error::ErrorEnvelope;
 use crate::extract::{ApiJson, Meta, Paging, invalid_field, paged, parse_id};
 use crate::routes::auth::Empty;
@@ -414,24 +415,33 @@ pub async fn update(
     Ok(ApiResponse::ok(after.into()))
 }
 
-/// Delete a webhook with its history. People need a recent confirmation of their identity.
+/// Delete a webhook with its history. People need a recent confirmation of their identity. An API key has to
+/// ask twice, as for `DELETE /v1/sessions/{id}`: the second request sends
+/// `details.confirmation_token` of the first answer in `X-RustWa-Confirmation`.
 #[utoipa::path(
     delete, path = "/v1/webhooks/{id}", tag = "webhooks", security(("session" = []), ("api_key" = [])),
-    params(("id" = String, Path, description = "Webhook ID (`whk_...`)")),
+    params(
+        ("id" = String, Path, description = "Webhook ID (`whk_...`)"),
+        ("X-RustWa-Confirmation" = Option<String>, Header, description = "API keys only: `confirmation_token` of the first answer")
+    ),
     responses(
         (status = 200, description = "Deleted", body = ApiResponse<Empty>),
         (status = 403, description = "STEP_UP_REQUIRED / FORBIDDEN", body = ErrorEnvelope),
-        (status = 404, description = "NOT_FOUND", body = ErrorEnvelope)
+        (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
+        (status = 409, description = "CONFIRMATION_REQUIRED: `details` has `reason` (`missing` or `invalid`), `action`, `confirmation_token` and `expires_in_seconds`", body = ErrorEnvelope)
     )
 )]
 pub async fn remove(
     State(state): State<AppState>,
     auth: TenantAuth,
     meta: Meta,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<ApiResponse<Empty>, ApiError> {
     let id = parse_id(IdPrefix::Webhook, &id)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
+    endpoints::lock(&mut tx, id).await?;
+    let mut tx = confirm::require(tx, &auth, &headers, "webhook.delete", id).await?;
     endpoints::delete(&mut tx, id).await?;
     record(&mut tx, &auth, &meta, "webhook.deleted", id, &[]).await?;
     tx.commit().await?;

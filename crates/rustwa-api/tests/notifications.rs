@@ -266,11 +266,17 @@ async fn a_new_destination_needs_a_confirmation() {
         .err(403, "STEP_UP_REQUIRED");
     fresh.patch(&path, json!({"enabled": false})).await.ok();
 
-    // A key with the permission cannot confirm anything, and does not have to.
+    // A key with the permission cannot confirm an identity. It has to ask twice to delete.
     let mut key = w.api_key(&["notification.manage"]).await;
     key.patch(&path, config).await.ok();
     key.post(CHANNELS, email()).await.ok();
-    key.delete(&path).await.ok();
+    let d = key.delete(&path).await.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(d["action"], "notification_channel.delete");
+    let channels = key.get(CHANNELS).await.ok();
+    assert_eq!(channels.as_array().unwrap().len(), 2);
+    let mut sure = common::confirmed(&key, &d);
+    sure.delete(&path).await.ok();
+    sure.delete(&path).await.err(404, "NOT_FOUND");
     key.get("/v1/notifications").await.err(403, "FORBIDDEN");
     w.f.cleanup().await;
 }

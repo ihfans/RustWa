@@ -70,7 +70,7 @@ Trust boundary: **TB1** internet ↔ edge; **TB2** edge ↔ proses aplikasi (ide
 | T-API-8 | I | XSS via data pihak luar (nama kontak, isi pesan) di dashboard | S/T | React escape default, larang `dangerouslySetInnerHTML`, CSP nonce + Trusted Types |
 | T-API-9 | T | Race condition: idempotency & kuota (dua request bersamaan) | S/S | Unique constraint `(tenant_id, key)` di `idempotency_keys`, kunci diklaim dalam transaksi yang sama dengan pesannya; hash permintaan mencegah kunci dipakai untuk permintaan lain (ada, teruji dengan permintaan bersamaan) |
 | T-API-10 | I | Enumerasi akun via pesan login/reset | S/R | Pesan generik, waktu respons seragam. Permintaan reset untuk alamat tak dikenal menempuh jalur, antrian, dan batas yang sama |
-| T-API-11 | D | Skrip dengan API key tidak sengaja menghapus sesi yang salah | S/T | Permintaan pertama dijawab `CONFIRMATION_REQUIRED` dengan token sekali pakai (5 menit) yang terikat ke API key, aksi, dan sesi itu; hanya hash yang disimpan (ada, teruji). **Sisa:** tidak menahan API key yang dicuri, karena pencuri bisa melakukan kedua langkah. Beri izin `session.delete` hanya kepada key yang membutuhkannya |
+| T-API-11 | D | Skrip dengan API key tidak sengaja menghapus sesi, webhook, atau kanal notifikasi yang salah | S/T | Permintaan pertama dijawab `CONFIRMATION_REQUIRED` dengan token sekali pakai (5 menit) yang terikat ke API key, aksi, dan objek itu; hanya hash yang disimpan (ada, teruji). **Sisa:** tidak menahan API key yang dicuri, karena pencuri bisa melakukan kedua langkah. Beri izin `session.delete`, `webhook.manage`, dan `notification.manage` hanya kepada key yang membutuhkannya |
 
 ## 2. Autentikasi & sesi pengguna
 
@@ -187,7 +187,7 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | --- | --- | --- | --- | --- |
 | T-NT-1 | I | Token bot Telegram bocor lewat API, log, atau database | S/S | Terenkripsi dengan DEK tenant, tidak pernah dikembalikan, tidak muncul di error, audit log, atau log TRACE (ada, teruji) |
 | T-NT-2 | I/E | Koneksi keluar baru disalahgunakan sebagai SSRF | R/S | Host tetap `api.telegram.org`, tanpa redirect dan proxy, root TLS tertanam (ada) |
-| T-NT-3 | I | Channel diarahkan ke alamat pihak ketiga | S/S | Izin `notification.manage`, step-up di dashboard, audit log, jeda uji 30 detik (ada). **Sisa:** API key dengan izin itu tidak butuh step-up, dan alamat email disimpan tanpa enkripsi |
+| T-NT-3 | I | Channel diarahkan ke alamat pihak ketiga | S/S | Izin `notification.manage`, step-up di dashboard, audit log, jeda uji 30 detik (ada). **Sisa:** API key dengan izin itu tidak butuh step-up untuk membuat atau mengubah kanal, dan alamat email disimpan tanpa enkripsi |
 | T-NT-4 | D | Semua worker mati, jadi tidak ada peringatan | S/T | Lease basi terdeteksi oleh worker lain (ada, teruji). **Sisa:** pemantauan worker dari luar tetap tugas operator |
 
 ## 9. Impor / ekspor kontak

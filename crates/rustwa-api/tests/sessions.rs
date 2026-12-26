@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{Client, Fixture, ref_id};
+use common::{Client, Fixture, confirmed, ref_id};
 use http::Method;
 use rustwa_core::{IdPrefix, PrefixedId, new_uuid};
 use rustwa_session::{Supervisor, SupervisorConfig};
@@ -202,11 +202,6 @@ async fn an_api_key_pairs_with_a_code() {
     confirmed(&c, &d).delete(&uri).await.ok();
     c.get(&uri).await.err(404, "NOT_FOUND");
     f.cleanup().await;
-}
-
-fn confirmed(c: &Client, details: &Value) -> Client {
-    let token = details["confirmation_token"].as_str().unwrap();
-    c.with_header("x-rustwa-confirmation", token)
 }
 
 #[tokio::test]

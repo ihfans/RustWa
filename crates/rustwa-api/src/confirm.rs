@@ -3,8 +3,8 @@
 
 use http::{HeaderMap, HeaderName};
 use rustwa_core::{Error, ErrorCode};
+use rustwa_tenancy::TenantTx;
 use rustwa_tenancy::confirmations::{self, LIFETIME_SECONDS, Subject};
-use rustwa_tenancy::{Permission, TenantTx};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -16,13 +16,13 @@ pub(crate) const CONFIRMATION: HeaderName = HeaderName::from_static("x-rustwa-co
 /// Let the action go on in the returned transaction when the caller is a person or sent a valid
 /// token. Otherwise `CONFIRMATION_REQUIRED` with a new token.
 ///
-/// Check before that the action is possible at all. Nothing may have been written to `tx` yet: it
+/// `action` is a stable name such as `session.delete`; clients see it. Check before that the action is possible at all. Nothing may have been written to `tx` yet: it
 /// is committed together with the new token.
 pub(crate) async fn require(
     mut tx: TenantTx,
     auth: &TenantAuth,
     headers: &HeaderMap,
-    action: Permission,
+    action: &'static str,
     resource_id: Uuid,
 ) -> Result<TenantTx, ApiError> {
     let Some(api_key_id) = auth.api_key_id() else {
@@ -30,7 +30,7 @@ pub(crate) async fn require(
     };
     let subject = Subject {
         api_key_id,
-        action: action.as_str(),
+        action,
         resource_id,
     };
     let sent = headers.get(CONFIRMATION);

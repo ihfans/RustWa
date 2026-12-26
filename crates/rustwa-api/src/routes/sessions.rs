@@ -433,7 +433,7 @@ pub async fn remove(
     let id = parse_id(IdPrefix::Session, &id)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
     sessions::lock_for_deletion(&mut tx, id).await?;
-    let mut tx = confirm::require(tx, &auth, &headers, Permission::SessionDelete, id).await?;
+    let mut tx = confirm::require(tx, &auth, &headers, "session.delete", id).await?;
     sessions::delete(&mut tx, id).await?;
     record(&mut tx, &auth, &meta, "session.deleted", id, &[]).await?;
     tx.commit().await?;

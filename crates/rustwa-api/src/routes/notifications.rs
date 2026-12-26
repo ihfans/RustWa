@@ -2,7 +2,7 @@
 
 use axum::Extension;
 use axum::extract::{Path, State};
-use http::{Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use rustwa_alerts::channels::{self, Changes, EMAIL, NewChannel, TELEGRAM, Target};
 use rustwa_alerts::delivery::{self, AlertJob};
 use rustwa_alerts::telegram::Telegram;
@@ -18,6 +18,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::access::{Access, ApiRoutes, CurrentSession, Principal, TenantAuth, display_id};
+use crate::confirm;
 use crate::error::ErrorEnvelope;
 use crate::extract::{ApiJson, Meta, Paging, invalid_field, paged, parse_id};
 use crate::routes::auth::Empty;
@@ -339,25 +340,34 @@ pub async fn update_channel(
     Ok(ApiResponse::ok(after.into()))
 }
 
-/// Delete a channel. People need a recent confirmation of their identity.
+/// Delete a channel. People need a recent confirmation of their identity. An API key has to
+/// ask twice, as for `DELETE /v1/sessions/{id}`: the second request sends
+/// `details.confirmation_token` of the first answer in `X-RustWa-Confirmation`.
 #[utoipa::path(
     delete, path = "/v1/notification-channels/{id}", tag = "notifications",
     security(("session" = []), ("api_key" = [])),
-    params(("id" = String, Path, description = "Channel ID (`nch_...`)")),
+    params(
+        ("id" = String, Path, description = "Channel ID (`nch_...`)"),
+        ("X-RustWa-Confirmation" = Option<String>, Header, description = "API keys only: `confirmation_token` of the first answer")
+    ),
     responses(
         (status = 200, description = "Deleted", body = ApiResponse<Empty>),
         (status = 403, description = "STEP_UP_REQUIRED / FORBIDDEN", body = ErrorEnvelope),
-        (status = 404, description = "NOT_FOUND", body = ErrorEnvelope)
+        (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
+        (status = 409, description = "CONFIRMATION_REQUIRED: `details` has `reason` (`missing` or `invalid`), `action`, `confirmation_token` and `expires_in_seconds`", body = ErrorEnvelope)
     )
 )]
 pub async fn remove_channel(
     State(state): State<AppState>,
     auth: TenantAuth,
     meta: Meta,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<ApiResponse<Empty>, ApiError> {
     let id = parse_id(IdPrefix::NotificationChannel, &id)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
+    channels::lock(&mut tx, id).await?;
+    let mut tx = confirm::require(tx, &auth, &headers, "notification_channel.delete", id).await?;
     channels::delete(&mut tx, id).await?;
     let action = "notification_channel.deleted";
     record(&mut tx, &auth, &meta, action, id, &[]).await?;

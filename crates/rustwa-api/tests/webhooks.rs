@@ -310,6 +310,19 @@ async fn people_confirm_who_they_are_before_changing_where_events_go() {
         .await
         .err(403, "STEP_UP_REQUIRED");
     c.delete(&path).await.err(403, "STEP_UP_REQUIRED");
+
+    // A key cannot do that. It has to ask twice, for each webhook.
+    let other = w.webhook(&["session.created"]).await;
+    let mut key = w.api_key(&["webhook.manage"]).await;
+    let d = key.delete(&path).await.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(d["action"], "webhook.delete");
+    key.get(&path).await.ok();
+    let mut sure = common::confirmed(&key, &d);
+    let wrong = sure.delete(&other).await.err(409, "CONFIRMATION_REQUIRED");
+    assert_eq!(wrong["reason"], "invalid");
+    sure.delete(&path).await.ok();
+    sure.delete(&path).await.err(404, "NOT_FOUND");
+    key.get(&other).await.ok();
     w.f.cleanup().await;
 }
 
