@@ -7,11 +7,11 @@
 <p align="center"><strong>Self-hosted WhatsApp gateway, CRM &amp; broadcast campaigns - built in Rust.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/ihfans/rustwa/actions/workflows/ci.yml"><img src="https://github.com/ihfans/rustwa/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/ihfans/RustWa/actions/workflows/ci.yml"><img src="https://github.com/ihfans/RustWa/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/rust-1.99%2B-b7410e?logo=rust" alt="Rust 1.99+" />
   <img src="https://img.shields.io/badge/status-pre--alpha-orange" alt="Status: pre-alpha" />
   <a href="https://sumberdev.com/?ref=rustwa&amp;utm_source=badge"><img src="https://img.shields.io/badge/by-sumberdev-0a7cff" alt="by:sumberdev" /></a>
-  <a href="https://github.com/ihfans/rustwa/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
+  <a href="https://github.com/ihfans/RustWa/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
 </p>
 
 <p align="center">
@@ -138,7 +138,7 @@ RustWa is a **modular monolith**: a Cargo workspace of focused crates compiled i
 | 8 | Cloud / SaaS mode & billing | 🗓 |
 | 9-10 | Ecosystem, production hardening, global readiness | 🗓 |
 
-Follow progress and share ideas in [GitHub Discussions](https://github.com/ihfans/rustwa/discussions).
+Follow progress and share ideas in [GitHub Discussions](https://github.com/ihfans/RustWa/discussions).
 
 ## ⚠️ Disclaimer - unofficial provider
 
@@ -151,7 +151,7 @@ RustWa will support two kinds of connections:
 
 ## Security
 
-Please **do not** report vulnerabilities in public issues. Use GitHub **Private Vulnerability Reporting** ("Report a vulnerability" on the [Security tab](https://github.com/ihfans/rustwa/security)) - see [SECURITY.md](SECURITY.md) for the full policy.
+Please **do not** report vulnerabilities in public issues. Use GitHub **Private Vulnerability Reporting** ("Report a vulnerability" on the [Security tab](https://github.com/ihfans/RustWa/security)) - see [SECURITY.md](SECURITY.md) for the full policy.
 
 ## Contributing
 
@@ -159,8 +159,8 @@ Please **do not** report vulnerabilities in public issues. Use GitHub **Private 
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) (Conventional Commits, DCO sign-off, quality gates) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-- Questions and ideas: [GitHub Discussions](https://github.com/ihfans/rustwa/discussions)
-- Bugs and feature requests: [open an issue](https://github.com/ihfans/rustwa/issues/new/choose) using the issue templates
+- Questions and ideas: [GitHub Discussions](https://github.com/ihfans/RustWa/discussions)
+- Bugs and feature requests: [open an issue](https://github.com/ihfans/RustWa/issues/new/choose) using the issue templates
 - Changes: see [CHANGELOG.md](CHANGELOG.md)
 
 <br clear="right" />
@@ -192,6 +192,6 @@ Third-party notices: [NOTICE](NOTICE).
 
 **Lisensi:** *source-available* dengan SumberDev Attribution License (draf) - gratis dipakai, termasuk untuk komersial, asalkan badge `by:sumberdev` tetap tampil. Lihat [LICENSE](LICENSE).
 
-**Keamanan:** laporkan celah keamanan secara privat sesuai [SECURITY.md](SECURITY.md) - jangan lewat issue publik. Diskusi & pertanyaan: [GitHub Discussions](https://github.com/ihfans/rustwa/discussions).
+**Keamanan:** laporkan celah keamanan secara privat sesuai [SECURITY.md](SECURITY.md) - jangan lewat issue publik. Diskusi & pertanyaan: [GitHub Discussions](https://github.com/ihfans/RustWa/discussions).
 
 <sub>by:sumberdev - <a href="https://sumberdev.com/?ref=rustwa&amp;utm_source=badge" rel="noopener">sumberdev.com</a></sub>

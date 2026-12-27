@@ -6,10 +6,10 @@
 # cleartext signature) as recommended by RFC 9116 §2.3.
 
 Contact: mailto:security@sumberdev.com
-Contact: https://github.com/ihfans/rustwa/security/advisories/new
+Contact: https://github.com/ihfans/RustWa/security/advisories/new
 Expires: 2027-12-31T23:59:59Z
 Encryption: https://sumberdev.com/.well-known/pgp-key.txt
 Acknowledgments: https://sumberdev.com/security/hall-of-fame
 Preferred-Languages: en, id
 Canonical: https://sumberdev.com/.well-known/security.txt
-Policy: https://github.com/ihfans/rustwa/blob/main/SECURITY.md
+Policy: https://github.com/ihfans/RustWa/blob/main/SECURITY.md

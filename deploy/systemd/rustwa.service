@@ -17,7 +17,7 @@
 
 [Unit]
 Description=RustWa WhatsApp gateway
-Documentation=https://github.com/ihfans/rustwa
+Documentation=https://github.com/ihfans/RustWa
 After=network-online.target postgresql.service
 Wants=network-online.target
 

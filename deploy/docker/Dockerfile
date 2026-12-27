@@ -93,7 +93,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 
 LABEL org.opencontainers.image.title="rustwa" \
       org.opencontainers.image.description="RustWa - WhatsApp gateway multi-tenant (by sumberdev)" \
-      org.opencontainers.image.source="https://github.com/ihfans/rustwa" \
+      org.opencontainers.image.source="https://github.com/ihfans/RustWa" \
       org.opencontainers.image.vendor="sumberdev"
 
 COPY --from=builder /out/rustwa-server /usr/local/bin/rustwa-server
