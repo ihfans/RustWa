@@ -97,6 +97,17 @@ impl Stream {
         }
     }
 
+    /// Next event after the ones that happened before the first position. Those may be repeated
+    /// when another transaction was open at that time, see `Reader::open`.
+    async fn event_since(&mut self, before: &[&str]) -> Frame {
+        loop {
+            let frame = self.event().await;
+            if !before.contains(&frame.event.as_deref().unwrap_or_default()) {
+                return frame;
+            }
+        }
+    }
+
     async fn ends(&mut self) {
         while self.frame().await.is_some() {}
     }
@@ -184,11 +195,12 @@ async fn events_arrive_live_and_after_a_reconnect() {
     // From the first position everything again, the same envelopes. The header goes first.
     let start = start.id.unwrap();
     let mut again = Stream::open(&f, &owner, "/v1/events?last_event_id=old", Some(&start)).await;
-    assert_eq!(again.event().await.data, queued.data);
+    let before = ["session.created", "session.status_changed"];
+    assert_eq!(again.event_since(&before).await.data, queued.data);
     assert_eq!(again.event().await.data, created.data);
     let by_query = format!("/v1/events?last_event_id={start}");
     let mut again = Stream::open(&f, &owner, &by_query, None).await;
-    assert_eq!(again.event().await.data, queued.data);
+    assert_eq!(again.event_since(&before).await.data, queued.data);
 
     // Positions of something else, and broken ones.
     let of_session = format!("{uri}/events?last_event_id={start}");
