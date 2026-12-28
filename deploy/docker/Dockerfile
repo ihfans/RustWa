@@ -40,7 +40,7 @@ RUN pnpm run build && test -f dist/index.html
 # ---------------------------------------------------------------------------
 # Stage 2: static musl Rust binary
 # ---------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS builder
+FROM --platform=$BUILDPLATFORM rust:1.100-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 ARG TARGETARCH
 ARG CARGO_ZIGBUILD_VERSION=0.25.1
 ARG ZIG_VERSION=0.15.2
