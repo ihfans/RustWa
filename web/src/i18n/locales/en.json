@@ -577,6 +577,7 @@
     "loadFailed": "Could not load the quotas",
     "quota": "Quota",
     "used": "In use",
+    "resets": "Starts again at zero:",
     "effective": "Limit now",
     "planLimit": "Plan limit",
     "override": "Override",
@@ -600,7 +601,8 @@
       "max_api_keys": "API keys",
       "max_sessions": "WhatsApp sessions",
       "max_webhooks": "Webhooks",
-      "max_media_bytes": "Media storage"
+      "max_media_bytes": "Media storage",
+      "max_messages_per_month": "Messages per month"
     },
     "unknown": "This server does not know this quota. Reload the page.",
     "numberBytes": "Limit in bytes",
@@ -786,6 +788,7 @@
     "bodyRequired": "Message is required.",
     "send": "Send",
     "failed": "The message was not accepted",
+    "quotaUsedUp": "This workspace has used all its messages for this month ({{limit}}). It can send again from:",
     "retrySafe": "You can send the same message again: it will not go out twice.",
     "statusFor": "Message to {{to}}:",
     "nextAttempt": "Next attempt:",

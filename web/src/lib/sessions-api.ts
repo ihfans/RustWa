@@ -134,6 +134,19 @@ export async function sendMessage(
   return res.data;
 }
 
+/** The monthly message limit when that is why a message was refused. */
+export function exhaustedMessageQuota(error: unknown): { limit: number; resetsAt: string } | null {
+  if (!(error instanceof ApiError) || error.code !== "QUOTA_EXCEEDED") return null;
+  const details = (error.details ?? {}) as {
+    quota?: unknown;
+    limit?: unknown;
+    resets_at?: unknown;
+  };
+  const { quota, limit, resets_at: resetsAt } = details;
+  if (quota !== "max_messages_per_month") return null;
+  return typeof limit === "number" && typeof resetsAt === "string" ? { limit, resetsAt } : null;
+}
+
 export const fetchMessage = (id: string, signal?: AbortSignal) =>
   get<Message>(`/v1/messages/${encodeURIComponent(id)}`, signal);
 

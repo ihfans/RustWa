@@ -4,6 +4,8 @@ use rustwa_core::{Error, ErrorCode};
 use serde_json::{Map, Value, json};
 use sqlx::PgConnection;
 use sqlx::types::Json;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use crate::{PlatformTx, TenantContext, db_err};
@@ -21,6 +23,9 @@ pub enum Quota {
     MaxWebhooks,
     /// Bytes of all media files.
     MaxMediaBytes,
+    /// Outbound messages accepted in a calendar month (UTC). Counted by [`consume_messages`], not
+    /// by [`enforce`].
+    MaxMessagesPerMonth,
 }
 
 impl Quota {
@@ -30,6 +35,7 @@ impl Quota {
         Quota::MaxSessions,
         Quota::MaxWebhooks,
         Quota::MaxMediaBytes,
+        Quota::MaxMessagesPerMonth,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -39,6 +45,7 @@ impl Quota {
             Quota::MaxSessions => "max_sessions",
             Quota::MaxWebhooks => "max_webhooks",
             Quota::MaxMediaBytes => "max_media_bytes",
+            Quota::MaxMessagesPerMonth => "max_messages_per_month",
         }
     }
 
@@ -65,6 +72,10 @@ async fn used(conn: &mut PgConnection, tenant_id: Uuid, quota: Quota) -> Result<
         Quota::MaxMediaBytes => {
             "SELECT coalesce(sum(size_bytes), 0)::bigint FROM media_files
              WHERE tenant_id = $1 AND status <> 'DELETED'"
+        }
+        Quota::MaxMessagesPerMonth => {
+            "SELECT coalesce(sum(messages), 0)::bigint FROM message_usage
+             WHERE tenant_id = $1 AND period = date_trunc('month', now() AT TIME ZONE 'UTC')::date"
         }
     };
     sqlx::query_scalar(sql)
@@ -154,6 +165,58 @@ pub async fn enforce_amount(
     Ok(())
 }
 
+/// When the current month (UTC) of the message quota ends.
+async fn month_end(conn: &mut PgConnection) -> Result<OffsetDateTime, Error> {
+    sqlx::query_scalar(
+        "SELECT (date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month')
+                AT TIME ZONE 'UTC'",
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(db_err)
+}
+
+/// Count `amount` messages that the same transaction queues, or fail with `QUOTA_EXCEEDED` and
+/// count nothing. They are counted without a limit too, so that one set later is right.
+///
+/// The row of the month stays locked until the transaction ends, and all sessions of the tenant
+/// share it. Call this once per request and after everything that may wait for another lock: then
+/// the lock is short and cannot be part of a deadlock.
+pub async fn consume_messages(
+    conn: &mut PgConnection,
+    ctx: &TenantContext,
+    amount: i64,
+) -> Result<(), Error> {
+    let quota = Quota::MaxMessagesPerMonth;
+    let limit = limit(conn, ctx, quota).await?;
+    let counted = sqlx::query(
+        "INSERT INTO message_usage AS u (tenant_id, period, messages)
+         SELECT $1, date_trunc('month', now() AT TIME ZONE 'UTC')::date, $2
+         WHERE $3::bigint IS NULL OR $2 <= $3
+         ON CONFLICT (tenant_id, period) DO UPDATE
+         SET messages = u.messages + EXCLUDED.messages, updated_at = now()
+         WHERE $3::bigint IS NULL OR u.messages + EXCLUDED.messages <= $3",
+    )
+    .bind(ctx.tenant_id())
+    .bind(amount)
+    .bind(limit)
+    .execute(&mut *conn)
+    .await
+    .map_err(db_err)?;
+    if counted.rows_affected() == 1 {
+        return Ok(());
+    }
+    let resets_at = month_end(conn)
+        .await?
+        .format(&Rfc3339)
+        .map_err(Error::internal)?;
+    Err(Error::new(ErrorCode::QuotaExceeded).with_details(json!({
+        "quota": quota.key(),
+        "limit": limit,
+        "resets_at": resets_at,
+    })))
+}
+
 /// One quota of a tenant as platform staff see it. A limit of `None` = unlimited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuotaStatus {
@@ -162,6 +225,8 @@ pub struct QuotaStatus {
     /// `None` = the plan applies.
     pub override_limit: Option<Option<i64>>,
     pub used: i64,
+    /// When `used` starts again at zero, for quotas per period.
+    pub resets_at: Option<OffsetDateTime>,
 }
 
 impl QuotaStatus {
@@ -205,6 +270,10 @@ pub async fn overview(tx: &mut PlatformTx, tenant_id: Uuid) -> Result<TenantQuot
             plan_limit: parse_limit(plan.get(quota.key()).cloned(), quota)?,
             override_limit: override_of(&overrides, quota)?,
             used: used(tx, tenant_id, quota).await?,
+            resets_at: match quota {
+                Quota::MaxMessagesPerMonth => Some(month_end(tx).await?),
+                _ => None,
+            },
         });
     }
     Ok(TenantQuotas {

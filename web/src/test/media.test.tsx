@@ -179,6 +179,24 @@ describe("test message with a file", () => {
     expect(alert).toHaveTextContent("SERVICE_UNAVAILABLE");
   });
 
+  it("says when messages are possible again after the monthly limit", async () => {
+    const details = {
+      quota: "max_messages_per_month",
+      limit: 1_000,
+      resets_at: "2027-02-01T00:00:00Z",
+    };
+    const { user } = await open(
+      { "POST /v1/sessions/ses_1/messages": () => fail(429, "QUOTA_EXCEEDED", details) },
+      BOTH,
+    );
+    await user.type(screen.getByLabelText("Message"), "Hello");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/used all its messages for this month \(1,000\).*2027/);
+    // Trying again now would not help.
+    expect(screen.queryByText(/will not go out twice/)).toBeNull();
+  });
+
   it("offers no file when the provider cannot send media", async () => {
     await open({}, ["send_text"]);
     expect(screen.queryByLabelText("File (optional)")).toBeNull();

@@ -34,6 +34,7 @@ const quota = (overrides = {}) => ({
   override_limit: null,
   effective_limit: 10,
   used: 4,
+  resets_at: null,
   ...overrides,
 });
 const plan = { code: "starter", name: "Starter" };
@@ -107,6 +108,15 @@ describe("tenant quotas", () => {
     expect(sent(fetchMock, "PATCH")).toEqual([{ ...expected, reason: "Contract change" }]);
     // The answer replaces what is shown.
     expect(within(row("max_users")).getByText("5")).toBeInTheDocument();
+  });
+
+  it("shows when the messages of the month start again", async () => {
+    const key = "max_messages_per_month";
+    await open([quota(), quota({ key, used: 1_200, resets_at: "2027-02-01T00:00:00Z" })]);
+    const cell = within(row(key)).getAllByRole("cell")[1] as HTMLElement;
+    expect(within(row(key)).getByText("Messages per month")).toBeInTheDocument();
+    expect(cell).toHaveTextContent(/^1,200.*Starts again at zero: .*2027/);
+    expect(within(row("max_users")).queryByText(/Starts again/)).not.toBeInTheDocument();
   });
 
   it("shows media storage in readable units and takes the limit in bytes", async () => {

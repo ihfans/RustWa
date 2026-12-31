@@ -378,7 +378,8 @@ pub(crate) async fn external_id(
 }
 
 /// Check a message against the provider and put it into the queue of the session. The caller has
-/// locked the session.
+/// locked the session, and counts the message with `rustwa_tenancy::quota::consume_messages` before
+/// it commits.
 pub async fn enqueue(
     tx: &mut TenantTx,
     session_id: Uuid,

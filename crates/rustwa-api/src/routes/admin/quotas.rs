@@ -11,6 +11,7 @@ use rustwa_tenancy::quota::{self, OverrideChange, Quota, QuotaStatus};
 use rustwa_tenancy::{Permission, PlatformAccess, platform_tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use super::parse_reason;
@@ -47,7 +48,8 @@ pub struct Plan {
 /// A limit of `null` means unlimited.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TenantQuota {
-    /// `max_users` | `max_api_keys` | `max_sessions` | `max_webhooks`
+    /// `max_users` | `max_api_keys` | `max_sessions` | `max_webhooks` | `max_media_bytes` |
+    /// `max_messages_per_month`
     pub key: &'static str,
     pub plan_limit: Option<i64>,
     /// Whether `override_limit` replaces the limit of the plan.
@@ -56,6 +58,9 @@ pub struct TenantQuota {
     pub effective_limit: Option<i64>,
     /// May exceed the limit when that was lowered later.
     pub used: i64,
+    /// When `used` starts again at zero. `null` for quotas that are not per period.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub resets_at: Option<OffsetDateTime>,
 }
 
 impl From<&QuotaStatus> for TenantQuota {
@@ -67,6 +72,7 @@ impl From<&QuotaStatus> for TenantQuota {
             override_limit: q.override_limit.flatten(),
             effective_limit: q.effective_limit(),
             used: q.used,
+            resets_at: q.resets_at,
         }
     }
 }

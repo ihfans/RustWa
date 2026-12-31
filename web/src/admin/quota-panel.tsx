@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { DateTime } from "@/components/date-time";
 import { ErrorDetails } from "@/components/error-details";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -84,6 +85,11 @@ export function QuotaPanel({ tenantId }: { tenantId: string }) {
                   <Td>
                     <span className="me-2">{formatLimit(quota.used, quota.key)}</span>
                     {over ? <Badge tone="danger">{t("quotas.over")}</Badge> : null}
+                    {quota.resets_at ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {t("quotas.resets")} <DateTime value={quota.resets_at} />
+                      </span>
+                    ) : null}
                   </Td>
                   <Td className="font-medium">{formatLimit(quota.effective_limit, quota.key)}</Td>
                   <Td>{formatLimit(quota.plan_limit, quota.key)}</Td>

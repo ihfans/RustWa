@@ -577,6 +577,7 @@
     "loadFailed": "Gagal memuat kuota",
     "quota": "Kuota",
     "used": "Terpakai",
+    "resets": "Mulai lagi dari nol:",
     "effective": "Batas saat ini",
     "planLimit": "Batas paket",
     "override": "Batas khusus",
@@ -600,7 +601,8 @@
       "max_api_keys": "API key",
       "max_sessions": "Sesi WhatsApp",
       "max_webhooks": "Webhook",
-      "max_media_bytes": "Penyimpanan media"
+      "max_media_bytes": "Penyimpanan media",
+      "max_messages_per_month": "Pesan per bulan"
     },
     "unknown": "Server ini tidak mengenal kuota ini. Muat ulang halaman.",
     "numberBytes": "Batas dalam byte",
@@ -786,6 +788,7 @@
     "bodyRequired": "Pesan wajib diisi.",
     "send": "Kirim",
     "failed": "Pesan tidak diterima server",
+    "quotaUsedUp": "Ruang kerja ini sudah memakai semua jatah pesan bulan ini ({{limit}}). Pesan bisa dikirim lagi mulai:",
     "retrySafe": "Pesan yang sama boleh dikirim lagi: tidak akan terkirim dua kali.",
     "statusFor": "Pesan ke {{to}}:",
     "nextAttempt": "Percobaan berikutnya:",

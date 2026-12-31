@@ -128,7 +128,7 @@ Status pesan yang disimpan: `QUEUED → PROCESSING → ACCEPTED → SENT → DEL
 
 Aturan pengiriman:
 
-- **Tabel `messages` adalah antriannya**, bukan `jobs`: hanya worker pemegang lease sesi yang boleh mengirim. Setiap perubahan terjadi di bawah kunci baris sesi (urutan kunci: idempotency key, sesi, pesan).
+- **Tabel `messages` adalah antriannya**, bukan `jobs`: hanya worker pemegang lease sesi yang boleh mengirim. Setiap perubahan terjadi di bawah kunci baris sesi (urutan kunci: idempotency key, sesi, pesan, lalu penghitung kuota bulanan `message_usage`). Penghitung itu dipakai bersama semua sesi satu tenant, jadi dikunci paling akhir, sekali per permintaan.
 - **Prioritas** `transactional` → `normal` → `bulk`, lalu yang tertua. Setiap sesi punya pengirim sendiri, jadi antrian satu tenant tidak menahan tenant lain. Paling banyak 4 pengiriman bersamaan per sesi, 3 di antaranya bulk, dan satu per percakapan supaya urutannya terjaga.
 - **Kirim ulang otomatis hanya bila pasti belum terkirim** (2 detik sampai 5 menit, paling banyak 8 kali). Menunggu koneksi tidak dihitung. Rate limit provider menjeda pengirim sesi itu.
 - **`UNKNOWN`**: timeout, koneksi putus, atau worker mati di tengah pengiriman. Laporan pengiriman yang datang kemudian memperbaikinya. Kirim ulang harus diminta dengan `accept_duplicate`, karena penerima mungkin mendapat dua pesan.

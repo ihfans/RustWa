@@ -327,3 +327,156 @@ async fn messages_stay_in_their_tenant() {
         .err(422, "VALIDATION_ERROR");
     f.cleanup().await;
 }
+
+/// Messages counted per month, oldest month first.
+async fn counted(f: &Fixture, tenant: Uuid) -> Vec<i64> {
+    sqlx::query_scalar("SELECT messages FROM message_usage WHERE tenant_id = $1 ORDER BY period")
+        .bind(tenant)
+        .fetch_all(f.sql())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn concurrent_messages_stop_at_the_monthly_quota() {
+    let f = Fixture::ready().await;
+    let (a, b) = (f.tenant("alpha").await, f.tenant("beta").await);
+    f.member(a, "a@example.com", "owner").await;
+    f.member(b, "b@example.com", "owner").await;
+    let mut alice = f.login("a@example.com").await;
+    let mut bob = f.login("b@example.com").await;
+    let uris = [session(&mut alice).await, session(&mut alice).await];
+    let theirs = session(&mut bob).await;
+    // The override wins over the plan, which still applies to the other tenant.
+    f.exec(
+        "UPDATE tenants SET quota_overrides = '{\"max_messages_per_month\": 5}' WHERE id = $1",
+        a,
+    )
+    .await;
+    sqlx::query("UPDATE plans SET quotas = '{\"max_messages_per_month\": 1}'")
+        .execute(f.sql())
+        .await
+        .unwrap();
+
+    let mut requests = tokio::task::JoinSet::new();
+    for n in 0..12 {
+        let mut c = alice.with_header("idempotency-key", format!("order-{n}"));
+        let uri = format!("{}/messages", uris[n % 2]);
+        requests.spawn(async move { c.post(&uri, text("+6281234567890", "hello")).await });
+    }
+    let mut accepted = 0;
+    while let Some(reply) = requests.join_next().await {
+        let reply = reply.unwrap();
+        if reply.status.as_u16() == 202 {
+            accepted += 1;
+        } else {
+            let d = reply.err(429, "QUOTA_EXCEEDED");
+            assert_eq!(
+                (&d["quota"], &d["limit"]),
+                (&json!("max_messages_per_month"), &json!(5))
+            );
+        }
+    }
+    assert_eq!(accepted, 5);
+    assert_eq!(counted(&f, a).await, [5]);
+    let stored = alice.get("/v1/messages").await.ok();
+    assert_eq!(stored.as_array().unwrap().len(), 5);
+
+    assert_eq!(counted(&f, b).await, Vec::<i64>::new());
+    let uri = format!("{theirs}/messages");
+    bob.post(&uri, text("+6281234567890", "x")).await.ok();
+    let d = bob.post(&uri, text("+6281234567890", "x")).await;
+    assert_eq!(d.err(429, "QUOTA_EXCEEDED")["limit"], 1);
+    assert_eq!(counted(&f, b).await, [1]);
+    assert_eq!(counted(&f, a).await, [5]);
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_message_counts_once_for_the_quota_of_its_month() {
+    let f = Fixture::ready().await;
+    let t = f.tenant("alpha").await;
+    f.member(t, "owner@example.com", "owner").await;
+    let staff = f.user("staff@example.com").await;
+    f.platform(staff, "platform_admin").await;
+    let mut admin = f.login_step_up("staff@example.com").await;
+    let mut c = f.login("owner@example.com").await;
+    let uri = session(&mut c).await;
+    let (one, bulk) = (format!("{uri}/messages"), format!("{uri}/messages/bulk"));
+    let hello = || text("+6281234567890", "hello");
+    let many = |n: usize| json!({ "messages": vec![hello(); n] });
+    let quotas = format!("/admin/v1/tenants/{}/quotas", common::ten(t));
+
+    // Without a limit messages are counted too: repeated requests once, refused ones never.
+    let mut keyed = c.with_header("idempotency-key", "order-1");
+    let first = keyed.post(&one, hello()).await.ok();
+    keyed.post(&one, hello()).await.ok();
+    c.post(&one, text("0812", "x"))
+        .await
+        .err(422, "VALIDATION_ERROR");
+    c.post(
+        &bulk,
+        json!({"messages": [hello(), text("+6281234567890", " ")]}),
+    )
+    .await
+    .err(422, "VALIDATION_ERROR");
+    c.post(&bulk, many(2)).await.ok();
+    assert_eq!(counted(&f, t).await, [3]);
+
+    let set = |limit: Value| json!({"set": {"max_messages_per_month": limit}, "reason": "x"});
+    let usage = |data: &Value| {
+        let all = data["quotas"].as_array().unwrap();
+        let found = all.iter().find(|q| q["key"] == "max_messages_per_month");
+        found.unwrap().clone()
+    };
+    let data = admin.patch(&quotas, set(json!(5))).await.ok();
+    let status = usage(&data);
+    assert_eq!(
+        (&status["used"], &status["effective_limit"]),
+        (&json!(3), &json!(5))
+    );
+
+    // All of a bulk request or nothing, and a refused request does not use up its key.
+    let mut keyed = c.with_header("idempotency-key", "order-2");
+    let d = keyed.post(&bulk, many(3)).await.err(429, "QUOTA_EXCEEDED");
+    assert_eq!(
+        d,
+        json!({"quota": "max_messages_per_month", "limit": 5, "resets_at": status["resets_at"]})
+    );
+    let resets_at = d["resets_at"].as_str().unwrap();
+    assert!(resets_at.ends_with("-01T00:00:00Z"), "{resets_at}");
+    assert_eq!(counted(&f, t).await, [3]);
+    keyed.post(&bulk, many(2)).await.ok();
+    c.post(&one, hello()).await.err(429, "QUOTA_EXCEEDED");
+
+    // Used up: an answer can still be repeated and a failed message sent again, uncounted. A
+    // limit below the use changes nothing about that.
+    let data = admin.patch(&quotas, set(json!(0))).await.ok();
+    assert_eq!(usage(&data)["used"], 5);
+    let mut keyed = c.with_header("idempotency-key", "order-1");
+    let again = keyed.post(&one, hello()).await.ok();
+    assert_eq!(again["id"], first["id"]);
+    f.exec(
+        "UPDATE messages SET status = 'FAILED' WHERE tenant_id = $1",
+        t,
+    )
+    .await;
+    let retry = format!("/v1/messages/{}/retry", first["id"].as_str().unwrap());
+    c.post(&retry, json!({})).await.ok();
+    c.post(&one, hello()).await.err(429, "QUOTA_EXCEEDED");
+    assert_eq!(counted(&f, t).await, [5]);
+
+    // A new month starts at zero, and the old one stays.
+    admin.patch(&quotas, set(json!(1))).await.ok();
+    f.exec(
+        "UPDATE message_usage SET period = (period - interval '1 month')::date WHERE tenant_id = $1",
+        t,
+    )
+    .await;
+    let data = admin.get(&quotas).await.ok();
+    assert_eq!(usage(&data)["used"], 0);
+    c.post(&one, hello()).await.ok();
+    c.post(&one, hello()).await.err(429, "QUOTA_EXCEEDED");
+    assert_eq!(counted(&f, t).await, [5, 1]);
+    f.cleanup().await;
+}

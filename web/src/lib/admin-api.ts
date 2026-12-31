@@ -22,6 +22,8 @@ export interface Quota {
   override_limit: number | null;
   effective_limit: number | null;
   used: number;
+  /** When `used` starts again at zero, for quotas per period. */
+  resets_at: string | null;
 }
 
 export interface TenantQuotas {

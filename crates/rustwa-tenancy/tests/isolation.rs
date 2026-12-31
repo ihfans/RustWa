@@ -139,6 +139,10 @@ fn seed_sql(table: &str) -> &'static str {
              SELECT $1, id, 'session.delete', $3, sha256('x'::bytea), now() FROM api_keys
              WHERE tenant_id = $1 AND $2::uuid IS NOT NULL"
         }
+        "message_usage" => {
+            "INSERT INTO message_usage (tenant_id, period, messages)
+             SELECT $1, '2027-01-01', 1 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
+        }
         "session_incidents" => {
             "INSERT INTO session_incidents (session_id, tenant_id, down_since)
              SELECT $3, $1, now() WHERE $2::uuid IS NOT NULL"
@@ -609,5 +613,51 @@ async fn user_quota_holds_under_concurrency() {
         }
         assert_eq!(added, room);
     }
+    w.cleanup().await;
+}
+
+/// The migration runs as a role that is subject to row-level security, like the migrator role.
+#[tokio::test]
+async fn message_usage_starts_with_the_messages_of_this_month() {
+    let w = world().await;
+    let schema = w.db.schema();
+    sqlx::raw_sql(AssertSqlSafe(format!(
+        "DROP TABLE message_usage;
+         GRANT CREATE ON SCHEMA \"{schema}\" TO {APP_ROLE};
+         GRANT REFERENCES ON tenants TO {APP_ROLE};
+         CREATE TEMP TABLE copies AS SELECT * FROM messages;
+         INSERT INTO messages
+         SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(),
+                    'created_at', (date_trunc('month', now() AT TIME ZONE 'UTC')
+                                   AT TIME ZONE 'UTC') - n * interval '1 microsecond'))).*
+         FROM copies c JOIN tenants t ON t.id = c.tenant_id AND t.slug = 'a',
+              generate_series(0, 2) n;
+         INSERT INTO messages
+         SELECT (jsonb_populate_record(c, jsonb_build_object('id', gen_random_uuid(),
+                    'direction', 'inbound', 'status', 'RECEIVED', 'sender', '+6281234567890',
+                    'external_message_id', 'x'))).*
+         FROM copies c;
+         DROP TABLE copies"
+    )))
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    let mut tx = w.app.begin().await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/20270101000020_message_usage.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let counted: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT tenant_id, messages FROM message_usage JOIN tenants t ON t.id = tenant_id
+         WHERE period = date_trunc('month', now() AT TIME ZONE 'UTC')::date ORDER BY slug",
+    )
+    .fetch_all(w.db.pool())
+    .await
+    .unwrap();
+    // The seeded message, and for a the one from the first moment of the month.
+    assert_eq!(counted, [(w.a, 2), (w.b, 1)]);
     w.cleanup().await;
 }

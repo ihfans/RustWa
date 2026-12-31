@@ -11,7 +11,7 @@ use rustwa_messaging::messages::{self, Direction, Filter, MessageStatus, NewMess
 pub use rustwa_messaging::view::{Message, MessageError};
 use rustwa_provider::CapabilitySet;
 use rustwa_session::sessions;
-use rustwa_tenancy::{Permission, TenantTx, tenant_tx};
+use rustwa_tenancy::{Permission, TenantTx, quota, tenant_tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -192,6 +192,7 @@ async fn submit(
         .rate_limits()
         .check_messages(session_id, transactional, other)?;
     let single = request.messages.len() == 1;
+    let count = i64::try_from(request.messages.len()).map_err(Error::internal)?;
     let mut answer = Vec::with_capacity(request.messages.len());
     for (index, message) in request.messages.into_iter().enumerate() {
         let queued = async {
@@ -204,6 +205,8 @@ async fn submit(
             .map_err(|e| if single { e } else { at_index(e, index) })?;
         answer.push(serde_json::to_value(Message::from(queued)).map_err(Error::internal)?);
     }
+    // After the messages, because every session of the tenant waits for this counter.
+    quota::consume_messages(&mut tx, &auth.ctx, count).await?;
     if let Some(key) = key {
         idempotency::complete(&mut tx, key, &json!(answer)).await?;
     }
@@ -227,6 +230,8 @@ fn at_index(ApiError(err): ApiError, index: usize) -> ApiError {
 ///
 /// While the session reconnects, messages wait. Send an `Idempotency-Key` header with a value that
 /// is unique per message, and repeating the request within 24 hours has no further effect.
+///
+/// Every queued message counts once for the quota `max_messages_per_month`, whatever becomes of it.
 #[utoipa::path(
     post, path = "/v1/sessions/{id}/messages", tag = "messages", security(("session" = []), ("api_key" = [])),
     params(
@@ -240,7 +245,7 @@ fn at_index(ApiError(err): ApiError, index: usize) -> ApiError {
         (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
         (status = 409, description = "SESSION_NOT_CONNECTED: connect the session first. CONFLICT: `details.reason` is `idempotency_key_reused` when the key was used for another request", body = ErrorEnvelope),
         (status = 422, description = "VALIDATION_ERROR / CAPABILITY_NOT_SUPPORTED", body = ErrorEnvelope),
-        (status = 429, description = "RATE_LIMITED, see Retry-After. `details.scope` is `session` when the message limit of the session is used up", body = ErrorEnvelope)
+        (status = 429, description = "RATE_LIMITED, see Retry-After. `details.scope` is `session` when the message limit of the session is used up. QUOTA_EXCEEDED: `details.quota` is `max_messages_per_month`, and `details.resets_at` tells when the next month (UTC) begins", body = ErrorEnvelope)
     )
 )]
 pub async fn send(
@@ -284,7 +289,7 @@ fn accepted(data: Value, replay: bool) -> ApiResponse<Value> {
         (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
         (status = 409, description = "SESSION_NOT_CONNECTED / CONFLICT", body = ErrorEnvelope),
         (status = 422, description = "VALIDATION_ERROR / CAPABILITY_NOT_SUPPORTED: `details.index` names the message. `details.messages` is `exceeds_session_limit` when there are more than `details.limit`, the messages a session may queue per minute on this instance", body = ErrorEnvelope),
-        (status = 429, description = "RATE_LIMITED, see Retry-After. `details.scope` is `session` when the message limit of the session is used up", body = ErrorEnvelope)
+        (status = 429, description = "RATE_LIMITED, see Retry-After. `details.scope` is `session` when the message limit of the session is used up. QUOTA_EXCEEDED: `details.quota` is `max_messages_per_month`, and `details.resets_at` tells when the next month (UTC) begins. No message of the request was queued", body = ErrorEnvelope)
     )
 )]
 pub async fn send_bulk(
@@ -410,6 +415,8 @@ pub struct RetryMessageRequest {
 }
 
 /// Queue a failed message again. A message with an unknown result needs `accept_duplicate`.
+///
+/// It was counted for `max_messages_per_month` when it was first queued and is not counted again.
 #[utoipa::path(
     post, path = "/v1/messages/{id}/retry", tag = "messages", security(("session" = []), ("api_key" = [])),
     params(("id" = String, Path, description = "Message ID (`msg_...`)")),

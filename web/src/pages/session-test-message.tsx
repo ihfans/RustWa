@@ -21,6 +21,7 @@ import {
 import { uniqueMark } from "@/lib/refresh";
 import { useCan } from "@/lib/session";
 import {
+  exhaustedMessageQuota,
   fetchMessage,
   type Message,
   type MessageContent,
@@ -32,6 +33,7 @@ import {
 import { tenantKeys } from "@/lib/tenant-api";
 import { useAction } from "@/lib/use-action";
 import { useFormatBytes } from "@/lib/use-format-bytes";
+import { useFormatLimit } from "@/lib/use-format-limit";
 
 const MAX_TEXT = 4_096;
 
@@ -62,6 +64,7 @@ export function TestMessageCard({
   const [sent, setSent] = useState<Message | null>(null);
   const attempt = useRef<{ draft: string; key: string } | null>(null);
   const formatBytes = useFormatBytes();
+  const formatLimit = useFormatLimit();
   const [file, setFile] = useState<File | null>(null);
   /** A new number gives an empty file input. */
   const [fileInput, setFileInput] = useState(0);
@@ -71,6 +74,7 @@ export function TestMessageCard({
   const uploaded = useRef<{ file: File; media: Media } | null>(null);
   const upload = useAction(uploadMedia);
   const action = useAction(sendMessage);
+  const usedUp = exhaustedMessageQuota(action.error);
   const pending = upload.pending || action.pending;
   const phone = normalizePhone(to);
   const connected = session.status === "CONNECTED";
@@ -203,7 +207,12 @@ export function TestMessageCard({
             {uploadError && !refusal ? (
               <ErrorDetails error={uploadError} title={t("testMessage.uploadFailed")} />
             ) : null}
-            {action.error ? (
+            {usedUp ? (
+              <Alert tone="error">
+                {t("testMessage.quotaUsedUp", { limit: formatLimit(usedUp.limit) })}{" "}
+                <DateTime value={usedUp.resetsAt} />
+              </Alert>
+            ) : action.error ? (
               <>
                 <ErrorDetails error={action.error} title={t("testMessage.failed")} />
                 <p className="text-sm text-muted-foreground">{t("testMessage.retrySafe")}</p>

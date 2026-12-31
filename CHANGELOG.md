@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Media: `POST /v1/media` uploads a file for a message of type `media`; `GET` and `DELETE /v1/media/{id}`, `GET /v1/media/{id}/content`, and `POST /v1/media/{id}/link` for a signed link of 1 to 60 minutes. The type comes from the contents, and only images, videos, audio, PDF, Office documents without macros and plain text are accepted. Received files are stored the same way; if that fails, the message says why.
 - Media storage in the data directory or in an S3 compatible bucket (`RUSTWA_STORAGE_*`), `RUSTWA_MEDIA_MAX_BYTES` (16 MiB by default), and an optional ClamAV check with `RUSTWA_MALWARE_SCAN_URL`. `rustwa-server backup` does not include media files.
 - Tenant quota `max_media_bytes`. Files that no message uses are deleted after a day.
+- Tenant quota `max_messages_per_month` for outbound messages, unlimited unless a plan or an override sets it. Every message accepted into the queue counts once in its calendar month (UTC); retries and repeated `Idempotency-Key` requests do not count. When it is used up, sending answers `QUOTA_EXCEEDED` with `details.resets_at`. `GET /admin/v1/tenants/{id}/quotas` has a new field `resets_at`.
 - `RUSTWA_PROVIDER_SANDBOX_ENABLED`: the sandbox is on by default, except in production.
 
 ### Fixed
