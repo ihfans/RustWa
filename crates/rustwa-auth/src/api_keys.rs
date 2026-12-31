@@ -49,6 +49,24 @@ const SELECT_KEY: &str = "SELECT k.id, k.name, k.key_prefix, k.permissions,
  FROM api_keys k LEFT JOIN users u ON u.id = k.created_by
  WHERE k.tenant_id = $1";
 
+/// Who created a key, `None` when that account no longer exists. If the person is a member, they
+/// stay one until this transaction ends.
+pub async fn hold_creator(tx: &mut TenantTx, key_id: Uuid) -> Result<Option<Uuid>, Error> {
+    let tenant_id = tx.tenant_id();
+    let creator: Option<Uuid> =
+        sqlx::query_scalar("SELECT created_by FROM api_keys WHERE tenant_id = $1 AND id = $2")
+            .bind(tenant_id)
+            .bind(key_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(db_err)?
+            .flatten();
+    if let Some(user_id) = creator {
+        members::hold(tx, user_id).await?;
+    }
+    Ok(creator)
+}
+
 /// Create a key within the quota. Returns the record and the secret, which is shown once.
 /// `FORBIDDEN` unless `actor` may manage keys and holds every permission of the new key.
 pub async fn create(

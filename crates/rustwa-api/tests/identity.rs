@@ -515,7 +515,7 @@ async fn api_keys_show_their_creator_after_they_leave() {
 
     // One is revoked, one replaced, one expired.
     let removed = o.delete(&format!("/v1/users/{}", usr(dev))).await.ok();
-    assert_eq!(removed, json!({"active_api_keys": 1}));
+    assert_eq!(removed, json!({"active_api_keys": 1, "active_webhooks": 0}));
     f.client()
         .bearer(keys[3]["secret"].as_str().unwrap())
         .get("/v1/audit-logs")

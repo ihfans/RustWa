@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tenant quota `max_media_bytes`. Files that no message uses are deleted after a day.
 - Tenant quota `max_messages_per_month` for outbound messages, unlimited unless a plan or an override sets it. Every message accepted into the queue counts once in its calendar month (UTC); retries and repeated `Idempotency-Key` requests do not count. When it is used up, sending answers `QUOTA_EXCEEDED` with `details.resets_at`. `GET /admin/v1/tenants/{id}/quotas` has a new field `resets_at`.
 - `RUSTWA_PROVIDER_SANDBOX_ENABLED`: the sandbox is on by default, except in production.
+- Warning when a removed member leaves active webhooks behind: `active_webhooks` for each member and in the answer to a removal, and a `webhook.creator_removed` alert. The webhooks stay on. Webhooks show who created them (`created_by`). Existing notification channels have to subscribe to the new alert.
 
 ### Fixed
 

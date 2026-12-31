@@ -424,7 +424,7 @@ fn source_has_no_way_around_the_access_rules() {
 }
 
 #[test]
-fn openapi_describes_who_created_an_api_key() {
+fn openapi_describes_who_created_api_keys_and_webhooks() {
     let doc = serde_json::to_value(rustwa_api::docs::openapi()).unwrap();
     let schemas = &doc["components"]["schemas"];
     let created_by = schemas["ApiKey"]["properties"]["created_by"].to_string();
@@ -438,4 +438,10 @@ fn openapi_describes_who_created_an_api_key() {
         schemas["RemovedMember"]["properties"]["active_api_keys"]["type"],
         "integer"
     );
+    assert_eq!(
+        schemas["RemovedMember"]["properties"]["active_webhooks"]["type"],
+        "integer"
+    );
+    let created_by = schemas["Webhook"]["properties"]["created_by"].to_string();
+    assert!(created_by.contains("null") && created_by.contains("WebhookCreator"));
 }

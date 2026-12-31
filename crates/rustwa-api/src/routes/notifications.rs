@@ -82,7 +82,7 @@ pub struct NotificationChannel {
     pub channel_type: String,
     pub enabled: bool,
     /// `session.disconnected`, `session.action_required`, `session.recovered`,
-    /// `webhook.disabled`
+    /// `webhook.disabled`, `webhook.creator_removed`
     pub events: Vec<String>,
     /// Masked.
     #[schema(example = "o***@example.com")]
@@ -449,14 +449,15 @@ pub struct Notification {
     #[schema(example = "ntf_01JFZ8Y3W1N4V9Q2K7T5M6R0AB")]
     pub id: String,
     /// `session.disconnected`, `session.action_required`, `session.recovered`,
-    /// `webhook.disabled`
+    /// `webhook.disabled`, `webhook.creator_removed`
     #[serde(rename = "type")]
     pub event_type: String,
     /// `info` | `warning` | `critical`
     pub severity: String,
     pub session_id: Option<String>,
     pub webhook_id: Option<String>,
-    /// Name of the session, or host of the webhook, at that time.
+    /// Name of the session, or host of the webhook, at that time. An alert about several webhooks
+    /// has no `webhook_id` and names up to three hosts, separated by commas.
     pub subject: String,
     /// Error code, when there is one.
     #[schema(example = "SESSION_LOGGED_OUT")]

@@ -18,12 +18,18 @@ pub struct Member {
     pub status: String,
     pub last_login_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
+    /// Webhooks the person created that are turned on.
+    pub active_webhooks: i64,
 }
 
-const MEMBER_BY_USER: &str = "SELECT m.id AS membership_id, u.id AS user_id, u.email, u.name,
-        m.role, u.status, u.last_login_at, m.created_at
+/// Reads one or more members.
+const SELECT_MEMBER: &str = "SELECT m.id AS membership_id, u.id AS user_id, u.email, u.name,
+        m.role, u.status, u.last_login_at, m.created_at,
+        (SELECT count(*) FROM webhooks w
+         WHERE w.tenant_id = m.tenant_id AND w.created_by = m.user_id AND w.enabled
+           AND w.deleted_at IS NULL) AS active_webhooks
  FROM tenant_memberships m JOIN users u ON u.id = m.user_id
- WHERE m.tenant_id = $1 AND m.user_id = $2";
+ WHERE m.tenant_id = $1";
 
 /// Add a user to the tenant, within the user quota.
 pub async fn add(
@@ -59,13 +65,9 @@ pub async fn list(
     limit: i64,
 ) -> Result<Page<Member>, Error> {
     let tenant_id = tx.tenant_id();
-    let rows: Vec<Member> = sqlx::query_as(
-        "SELECT m.id AS membership_id, u.id AS user_id, u.email, u.name, m.role, u.status,
-                u.last_login_at, m.created_at
-         FROM tenant_memberships m JOIN users u ON u.id = m.user_id
-         WHERE m.tenant_id = $1 AND ($2::uuid IS NULL OR m.id > $2)
-         ORDER BY m.id LIMIT $3",
-    )
+    let rows: Vec<Member> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_MEMBER} AND ($2::uuid IS NULL OR m.id > $2) ORDER BY m.id LIMIT $3"
+    )))
     .bind(tenant_id)
     .bind(after)
     .bind(limit + 1)
@@ -77,6 +79,19 @@ pub async fn list(
 
 pub(crate) fn conflict(reason: &str) -> Error {
     Error::new(ErrorCode::Conflict).with_details(serde_json::json!({ "reason": reason }))
+}
+
+/// Keep the membership of `user_id`, if there is one, from ending before this transaction does.
+/// [`remove`] then sees what is created here in the name of that person.
+pub async fn hold(tx: &mut TenantTx, user_id: Uuid) -> Result<(), Error> {
+    let tenant_id = tx.tenant_id();
+    sqlx::query("SELECT 1 FROM tenant_memberships WHERE tenant_id = $1 AND user_id = $2 FOR SHARE")
+        .bind(tenant_id)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    Ok(())
 }
 
 /// Role of `actor` as it is now, if it still includes `permission`; `FORBIDDEN` otherwise. The
@@ -114,13 +129,15 @@ async fn load_for_change(
     // Concurrent demotions/removals would otherwise each see the other owner as remaining.
     quota::lock(tx, "members", tenant_id).await?;
     let actor = require(tx, actor, Permission::UserManage).await?;
-    let member: Member = sqlx::query_as(MEMBER_BY_USER)
-        .bind(tenant_id)
-        .bind(user_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(db_err)?
-        .ok_or(ErrorCode::NotFound)?;
+    let member: Member = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_MEMBER} AND m.user_id = $2"
+    )))
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_err)?
+    .ok_or(ErrorCode::NotFound)?;
     let current: TenantRole = member
         .role
         .parse()
@@ -180,11 +197,27 @@ pub async fn set_role(
 }
 
 /// Outcome of [`remove`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Removed {
     pub role: TenantRole,
     /// Usable API keys the person created. They belong to the tenant and keep working.
     pub active_api_keys: i64,
+    /// Webhooks the person created that are turned on, oldest first. They stay on.
+    pub active_webhooks: Vec<LeftWebhook>,
+}
+
+/// A webhook whose creator is no longer a member.
+#[derive(Clone, sqlx::FromRow)]
+pub struct LeftWebhook {
+    pub id: Uuid,
+    /// May contain a token of the receiver: not for logs.
+    pub url: String,
+}
+
+impl std::fmt::Debug for LeftWebhook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LeftWebhook").field(&self.id).finish()
+    }
 }
 
 /// Remove a member. Access ends immediately: membership is checked on every request.
@@ -200,7 +233,7 @@ pub async fn remove(tx: &mut TenantTx, actor: Uuid, user_id: Uuid) -> Result<Rem
         .execute(&mut **tx)
         .await
         .map_err(db_err)?;
-    // Counted after the delete, which waits for a key creation in progress.
+    // Counted after the delete, which waits for a key or webhook creation in progress.
     let active_api_keys = sqlx::query_scalar(
         "SELECT count(*) FROM api_keys
          WHERE tenant_id = $1 AND created_by = $2 AND revoked_at IS NULL
@@ -211,8 +244,19 @@ pub async fn remove(tx: &mut TenantTx, actor: Uuid, user_id: Uuid) -> Result<Rem
     .fetch_one(&mut **tx)
     .await
     .map_err(db_err)?;
+    let active_webhooks = sqlx::query_as(
+        "SELECT id, url FROM webhooks
+         WHERE tenant_id = $1 AND created_by = $2 AND enabled AND deleted_at IS NULL
+         ORDER BY id",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(db_err)?;
     Ok(Removed {
         role,
         active_api_keys,
+        active_webhooks,
     })
 }

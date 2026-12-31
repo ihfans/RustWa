@@ -19,6 +19,7 @@ const webhook = (overrides = {}) => ({
   failing_since: null,
   secret_hint: "cret",
   previous_secret_expires_at: null,
+  created_by: { id: "usr_2", name: "Adam" },
   created_at: created,
   updated_at: created,
   ...overrides,
@@ -134,6 +135,15 @@ describe("webhook list", () => {
 });
 
 describe("webhook details", () => {
+  it.each([
+    ["Adam", {}],
+    ["Unknown", { created_by: null }],
+  ])("shows who created it: %s", async (shown, overrides) => {
+    mockFetch({ ...DETAIL, "GET /v1/webhooks/whk_1": () => ok(webhook(overrides)) });
+    await renderAt("/webhooks/whk_1", me());
+    expect((await screen.findByText("Created by")).nextElementSibling).toHaveTextContent(shown);
+  });
+
   it("sends only what changed", async () => {
     const fetchMock = mockFetch({
       ...DETAIL,

@@ -32,6 +32,56 @@ async fn alert(w: &World, subject: &str) {
     tx.commit().await.unwrap();
 }
 
+#[tokio::test]
+async fn webhooks_left_behind_give_one_alert_per_channel() {
+    let w = World::new().await;
+    let api = FakeTelegram::start().await;
+    let name = AlertType::WebhookCreatorRemoved.as_str();
+    w.channel(&telegram_target(), &[name]).await;
+    w.channel(&Target::email("ops@example.com").unwrap(), &[name])
+        .await;
+    w.channel(&telegram_target(), &["webhook.disabled"]).await;
+    let hooks = ["a.example", "b.example"].map(|h| (new_uuid(), h.to_owned()));
+
+    // It belongs to the transaction of the removal.
+    let mut tx = w.tx().await;
+    inbox::webhook_creator_removed(&mut tx, &hooks)
+        .await
+        .unwrap();
+    drop(tx);
+    let mut tx = w.tx().await;
+    inbox::webhook_creator_removed(&mut tx, &[]).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(w.alerts().await.is_empty() && w.jobs().await.is_empty());
+
+    let mut tx = w.tx().await;
+    inbox::webhook_creator_removed(&mut tx, &hooks)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(w.alerts().await, [name]);
+    let jobs = w.jobs().await;
+    let mut queues: Vec<&str> = jobs.iter().map(|j| j.0.as_str()).collect();
+    queues.sort_unstable();
+    assert_eq!(queues, [EMAIL_QUEUE, TELEGRAM_QUEUE]);
+    let job = &jobs.iter().find(|j| j.0 == TELEGRAM_QUEUE).unwrap().1;
+    w.deliverer(&api.url).handle(job).await.unwrap();
+    let body = api.seen()[0].1.to_string();
+    assert!(body.contains("a.example, b.example"), "{body}");
+    assert!(body.contains("/webhooks"), "{body}");
+
+    // A single webhook can be opened directly.
+    let mut tx = w.tx().await;
+    inbox::webhook_creator_removed(&mut tx, &hooks[..1])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let newest = &w.inbox_of(&w.ctx).await[0];
+    assert_eq!(newest.webhook_id, Some(hooks[0].0));
+    assert_eq!(newest.subject, "a.example");
+    w.cleanup().await;
+}
+
 fn telegram_target() -> Target {
     Target::telegram(&token().into(), "-1001234567890").unwrap()
 }

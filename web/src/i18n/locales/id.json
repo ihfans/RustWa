@@ -271,7 +271,12 @@
     "removeKeysNote": "API key yang dibuat orang ini tetap berfungsi sampai dicabut.",
     "keysStillActive_one": "{{name}} telah dihapus, tetapi {{count}} API key buatannya masih berfungsi.",
     "keysStillActive_other": "{{name}} telah dihapus, tetapi {{count}} API key buatannya masih berfungsi.",
-    "reviewKeys": "Tinjau API key"
+    "reviewKeys": "Tinjau API key",
+    "removeWebhooksNote_one": "{{count}} webhook aktif buatan orang ini tetap menyala dan terus menerima event.",
+    "removeWebhooksNote_other": "{{count}} webhook aktif buatan orang ini tetap menyala dan terus menerima event.",
+    "webhooksStillActive_one": "{{name}} telah dihapus, tetapi {{count}} webhook buatannya masih aktif.",
+    "webhooksStillActive_other": "{{name}} telah dihapus, tetapi {{count}} webhook buatannya masih aktif.",
+    "reviewWebhooks": "Tinjau webhook"
   },
   "apiKeys": {
     "description": "Kunci agar aplikasi Anda dapat memanggil API RustWa.",
@@ -857,6 +862,8 @@
     "MAIL_NOT_CONFIGURED": "Server email belum diatur di instance ini."
   },
   "webhooks": {
+    "createdBy": "Dibuat oleh",
+    "creatorUnknown": "Tidak diketahui",
     "description": "Alamat aplikasi Anda yang menerima peristiwa saat terjadi.",
     "empty": "Belum ada webhook.",
     "create": "Buat webhook",
@@ -973,7 +980,8 @@
         "recovered": "Sesi terhubung lagi"
       },
       "webhook": {
-        "disabled": "Webhook dinonaktifkan karena gagal"
+        "disabled": "Webhook dinonaktifkan karena gagal",
+        "creator_removed": "Webhook masih aktif setelah pembuatnya dihapus"
       }
     }
   },

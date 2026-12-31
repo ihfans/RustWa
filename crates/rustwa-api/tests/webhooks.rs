@@ -2,10 +2,12 @@
 
 mod common;
 
-use common::{Client, Fixture, ref_id};
+use common::{Client, Fixture, PASSWORD, ref_id, ten, usr};
+use http::Method;
 use rustwa_config::{Config, Environment};
 use rustwa_core::{IdPrefix, new_uuid};
 use rustwa_provider::{ProviderRegistry, StaticSwitch};
+use rustwa_storage::test_support::APP_ROLE;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -486,4 +488,289 @@ async fn without_a_master_key_there_are_no_webhooks() {
     assert_eq!(details["reason"], "master_key_missing");
     key.get("/v1/webhooks").await.ok();
     w.f.cleanup().await;
+}
+
+const ALERT: &str = "webhook.creator_removed";
+
+/// A developer who is a member of the tenant of the owner and of another one.
+struct Team {
+    w: World,
+    dev: Uuid,
+    /// Signed in to the first tenant and to the other one.
+    here: Client,
+    there: Client,
+}
+
+impl Team {
+    async fn new() -> Self {
+        let w = World::new().await;
+        let other = w.f.tenant("beta").await;
+        let dev = w.f.member(w.tenant, "dev@example.com", "developer").await;
+        w.f.join(other, dev, "developer").await;
+        w.f.member(other, "beta@example.com", "owner").await;
+        w.f.exec("UPDATE users SET name = 'Dewi' WHERE id = $1", dev)
+            .await;
+        let here = Self::sign_in(&w.f, w.tenant).await;
+        let there = Self::sign_in(&w.f, other).await;
+        Self {
+            w,
+            dev,
+            here,
+            there,
+        }
+    }
+
+    async fn sign_in(f: &Fixture, tenant: Uuid) -> Client {
+        let mut c = f.login("dev@example.com").await;
+        c.post("/v1/auth/tenant", json!({"tenant_id": ten(tenant)}))
+            .await
+            .ok();
+        c.post("/v1/auth/step-up", json!({"password": PASSWORD}))
+            .await
+            .ok();
+        c
+    }
+
+    async fn remove(&mut self) -> common::Reply {
+        let path = format!("/v1/users/{}", usr(self.dev));
+        self.w.owner.delete(&path).await
+    }
+}
+
+async fn create(c: &mut Client, host: &str) -> Value {
+    let body =
+        json!({"url": format!("https://{host}/?token=t0ps3cret"), "events": ["session.created"]});
+    c.post("/v1/webhooks", body).await.ok()["webhook"].clone()
+}
+
+async fn alerts(c: &mut Client) -> Vec<Value> {
+    let all = c.get("/v1/notifications").await.ok();
+    let all = all.as_array().unwrap().iter();
+    all.filter(|n| n["type"] == ALERT).cloned().collect()
+}
+
+#[tokio::test]
+async fn webhooks_outlive_their_creator_and_the_tenant_is_told() {
+    let mut t = Team::new().await;
+    let creator = json!({"id": usr(t.dev), "name": "Dewi"});
+    let channel = json!({
+        "name": "Ops", "type": "telegram", "events": [ALERT],
+        "config": {"bot_token": format!("42:{}", "t0ps3cret-".repeat(3)), "chat_id": "-1001234567890"}
+    });
+    t.w.owner
+        .post("/v1/notification-channels", channel)
+        .await
+        .ok();
+
+    let first = create(&mut t.here, "a.example.com").await;
+    assert_eq!(first["created_by"], creator);
+    // Whoever created the key also stands behind what is done with it.
+    let key = json!({"name": "k", "permissions": ["webhook.manage"]});
+    let key = t.here.post("/v1/api-keys", key).await.ok();
+    let mut key = t.w.f.client().bearer(key["secret"].as_str().unwrap());
+    let second = create(&mut key, "b.example.com").await;
+    assert_eq!(second["created_by"], creator);
+    // Turned off, deleted, of somebody else, and of the other tenant: these do not count.
+    let off = create(&mut t.here, "off.example.com").await;
+    t.here
+        .patch(&path(&off), json!({"enabled": false}))
+        .await
+        .ok();
+    let gone = create(&mut t.here, "gone.example.com").await;
+    t.here.delete(&path(&gone)).await.ok();
+    create(&mut t.w.owner, "owner.example.com").await;
+    for host in ["x.example.com", "y.example.com", "z.example.com"] {
+        create(&mut t.there, host).await;
+    }
+
+    let members = t.w.owner.get("/v1/users").await.ok();
+    let count = |id: Uuid| {
+        let mut all = members.as_array().unwrap().iter();
+        all.find(|m| m["id"] == usr(id)).unwrap()["active_webhooks"].clone()
+    };
+    assert_eq!(count(t.dev), 2);
+    let removed = t.remove().await.ok();
+    assert_eq!(removed, json!({"active_api_keys": 1, "active_webhooks": 2}));
+
+    // One alert, which names hosts and neither the person nor the rest of the address.
+    let told = alerts(&mut t.w.owner).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["subject"], "a.example.com, b.example.com");
+    assert_eq!(told[0]["severity"], "warning");
+    assert_eq!(told[0]["webhook_id"], Value::Null);
+    let jobs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE tenant_id = $1 AND queue = 'alerts-telegram'",
+    )
+    .bind(t.w.tenant)
+    .fetch_one(t.w.f.sql())
+    .await
+    .unwrap();
+    assert_eq!(jobs, 1);
+    let metadata: Value =
+        sqlx::query_scalar("SELECT metadata FROM audit_logs WHERE action = 'member.removed'")
+            .fetch_one(t.w.f.sql())
+            .await
+            .unwrap();
+    assert_eq!(metadata["active_webhooks"], 2);
+    assert!(!metadata.to_string().contains("example.com"));
+
+    // Nothing was turned off, and the tenant still sees who it was.
+    for hook in [&first, &second] {
+        let hook = t.w.owner.get(&path(hook)).await.ok();
+        assert_eq!(hook["enabled"], true);
+        assert_eq!(hook["created_by"], creator);
+    }
+    // A second attempt removes nobody and tells nothing.
+    t.remove().await.err(404, "NOT_FOUND");
+    assert_eq!(alerts(&mut t.w.owner).await.len(), 1);
+
+    // The other tenant, where the person stays a member, notices nothing.
+    let mut beta = t.w.f.login_step_up("beta@example.com").await;
+    assert!(alerts(&mut beta).await.is_empty());
+    let members = beta.get("/v1/users").await.ok();
+    let members = members.as_array().unwrap();
+    let dev = members.iter().find(|m| m["id"] == usr(t.dev)).unwrap();
+    assert_eq!(dev["active_webhooks"], 3);
+    assert_eq!(
+        t.there
+            .get("/v1/webhooks")
+            .await
+            .ok()
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let removed = beta.delete(&format!("/v1/users/{}", usr(t.dev))).await.ok();
+    assert_eq!(removed["active_webhooks"], 3);
+    assert_eq!(alerts(&mut beta).await.len(), 1);
+    assert_eq!(alerts(&mut t.w.owner).await.len(), 1);
+
+    t.w.f.exec("DELETE FROM users WHERE id = $1", t.dev).await;
+    let hook = t.w.owner.get(&path(&first)).await.ok();
+    assert_eq!(hook["created_by"], Value::Null);
+    t.w.f.cleanup().await;
+}
+
+#[tokio::test]
+async fn no_alert_without_webhooks_or_without_a_removal() {
+    let mut t = Team::new().await;
+    create(&mut t.there, "x.example.com").await;
+    create(&mut t.w.owner, "owner.example.com").await;
+    // The last owner stays.
+    let me = t.w.owner.get("/v1/auth/me").await.ok();
+    let own = format!("/v1/users/{}", me["user"]["id"].as_str().unwrap());
+    t.w.owner.delete(&own).await.err(409, "CONFLICT");
+    let removed = t.remove().await.ok();
+    assert_eq!(removed, json!({"active_api_keys": 0, "active_webhooks": 0}));
+    assert!(alerts(&mut t.w.owner).await.is_empty());
+    t.w.f.cleanup().await;
+}
+
+/// A webhook is either counted when its creator is removed, or not created at all.
+#[tokio::test]
+async fn a_removal_does_not_miss_a_webhook_being_created() {
+    let mut t = Team::new().await;
+    let only = create(&mut t.here, "a.example.com").await;
+    let (f, dev) = (&t.w.f, t.dev);
+    let create_another = format!(
+        "SELECT 1 FROM tenant_memberships WHERE user_id = '{dev}' FOR SHARE;
+         INSERT INTO webhooks (id, tenant_id, url, events, encrypted_secret, secret_key_id,
+                               secret_hint, created_by)
+         SELECT gen_random_uuid(), tenant_id, url, events, encrypted_secret, secret_key_id,
+                secret_hint, created_by FROM webhooks"
+    );
+    let remove = format!("/v1/users/{}", usr(dev));
+    let owner = t.w.owner.clone();
+    let removed = f
+        .overtaken_by(&create_another, owner, Method::DELETE, &remove, None)
+        .await
+        .ok();
+    assert_eq!(removed["active_webhooks"], 2);
+    // Twice the same host.
+    assert_eq!(alerts(&mut t.w.owner).await[0]["subject"], "a.example.com");
+    assert_eq!(only["enabled"], true);
+
+    f.join(t.w.tenant, dev, "developer").await;
+    let leave = format!(
+        "DELETE FROM tenant_memberships WHERE user_id = '{dev}' AND tenant_id = '{}'",
+        t.w.tenant
+    );
+    let body = json!({"url": URL, "events": ["session.created"]});
+    let here = t.here.clone();
+    f.overtaken_by(&leave, here, Method::POST, "/v1/webhooks", Some(body))
+        .await
+        .err(403, "FORBIDDEN");
+    t.w.f.cleanup().await;
+}
+
+/// Runs the migration again on webhooks from before it, as an owner of the tables who is subject
+/// to row-level security.
+#[tokio::test]
+async fn creators_of_older_webhooks_come_from_the_audit_log() {
+    let mut t = Team::new().await;
+    let by_person = create(&mut t.here, "a.example.com").await;
+    let key = json!({"name": "k", "permissions": ["webhook.manage"]});
+    let key = t.here.post("/v1/api-keys", key).await.ok();
+    let mut key = t.w.f.client().bearer(key["secret"].as_str().unwrap());
+    let by_key = create(&mut key, "b.example.com").await;
+    let by_owner = create(&mut t.w.owner, "c.example.com").await;
+    let elsewhere = create(&mut t.there, "d.example.com").await;
+    let sql = t.w.f.sql();
+    let unknown = new_uuid();
+    sqlx::query(
+        "INSERT INTO webhooks (id, tenant_id, url, events, encrypted_secret, secret_key_id,
+                               secret_hint)
+         SELECT $1, tenant_id, url, events, encrypted_secret, secret_key_id, secret_hint
+         FROM webhooks WHERE tenant_id = $2 LIMIT 1",
+    )
+    .bind(unknown)
+    .bind(t.w.tenant)
+    .execute(sql)
+    .await
+    .unwrap();
+
+    let migration = rustwa_storage::MIGRATOR
+        .iter()
+        .find(|m| m.version == 20_270_101_000_010)
+        .unwrap();
+    let mut tx = sql.begin().await.unwrap();
+    let before: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, created_by FROM webhooks ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    let undo = format!(
+        "DROP POLICY webhook_creator_read ON users;
+         ALTER TABLE webhooks DROP COLUMN created_by;
+         GRANT CREATE ON SCHEMA \"{schema}\" TO {APP_ROLE};
+         ALTER TABLE webhooks OWNER TO {APP_ROLE};
+         ALTER TABLE notifications OWNER TO {APP_ROLE};
+         ALTER TABLE users OWNER TO {APP_ROLE};
+         SET LOCAL ROLE {APP_ROLE};",
+        schema = t.w.f.schema(),
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(undo))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql(migration.sql.clone())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql("RESET ROLE").execute(&mut *tx).await.unwrap();
+    let after: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, created_by FROM webhooks ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(after.iter().filter(|w| w.1 == Some(t.dev)).count(), 3);
+    assert!(after.contains(&(unknown, None)));
+    drop(tx);
+    for hook in [by_person, by_key, elsewhere] {
+        assert_eq!(hook["created_by"]["id"], usr(t.dev));
+    }
+    assert_ne!(by_owner["created_by"]["id"], usr(t.dev));
+    t.w.f.cleanup().await;
 }

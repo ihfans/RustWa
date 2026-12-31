@@ -9,7 +9,6 @@ use rustwa_tenancy::{Page, TenantTx, db_err};
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use url::Url;
 use uuid::Uuid;
 
 use crate::sender::{DeliveryError, Outcome};
@@ -385,10 +384,7 @@ async fn record_health(
         "failing_since": since.format(&Rfc3339).map_err(Error::internal)?,
     });
     rustwa_events::insert_for_tenant(tx, EventType::WebhookFailed, &detail).await?;
-    // Only the host: the rest of the address may contain a token.
-    let url = Url::parse(&webhook.url).ok();
-    let host = url.as_ref().and_then(Url::host_str).unwrap_or_default();
-    rustwa_alerts::inbox::webhook_disabled(tx, id, host).await?;
+    rustwa_alerts::inbox::webhook_disabled(tx, id, &endpoints::host(&webhook.url)).await?;
     let mut entry = NewAuditEntry::new(ActorType::System, "webhook.disabled")
         .resource("webhook", Some(&webhook_id));
     entry.tenant_id = Some(tenant_id);

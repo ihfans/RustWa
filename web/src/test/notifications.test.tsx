@@ -159,6 +159,25 @@ describe("notification list", () => {
     expect(calls(fetchMock, "POST", "/v1/notifications/read")).toHaveLength(1);
   });
 
+  it.each([
+    [["session.read", "webhook.manage"], "/webhooks"],
+    [["session.read"], null],
+  ])("links an alert about several webhooks to the list: %j", async (permissions, href) => {
+    const subject = "a.example, b.example";
+    mockFetch({
+      [COUNT]: () => ok([], { unread_count: 1 }),
+      [LIST]: () =>
+        ok([notification({ type: "webhook.creator_removed", session_id: null, subject })]),
+    });
+    await renderAt("/notifications", me(...permissions));
+    expect(await screen.findByText(subject)).toBeInTheDocument();
+    expect(
+      screen.getByText("Webhooks still active after their creator was removed"),
+    ).toBeInTheDocument();
+    const link = screen.queryByRole("link", { name: subject });
+    expect(link?.getAttribute("href") ?? null).toBe(href);
+  });
+
   it("does not link a webhook this person cannot open, nor offer channels", async () => {
     mockFetch({
       [COUNT]: () => ok([], { unread_count: 1 }),
@@ -218,7 +237,12 @@ describe("notification channels", () => {
       name: "Night shift",
       type: "telegram",
       config: { bot_token: TOKEN, chat_id: "-1001234" },
-      events: ["session.disconnected", "session.action_required", "webhook.disabled"],
+      events: [
+        "session.disconnected",
+        "session.action_required",
+        "webhook.disabled",
+        "webhook.creator_removed",
+      ],
     });
     const cached = [
       ...queryClient.getQueryCache().getAll(),

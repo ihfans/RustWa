@@ -175,6 +175,13 @@ function WebhookView({ tenantId, webhook }: { tenantId: string; webhook: Webhook
                 <DateTime value={webhook.previous_secret_expires_at} />
               </Fact>
             ) : null}
+            <Fact label={t("webhooks.createdBy")}>
+              {webhook.created_by ? (
+                <bdi>{webhook.created_by.name}</bdi>
+              ) : (
+                <span className="text-muted-foreground">{t("webhooks.creatorUnknown")}</span>
+              )}
+            </Fact>
             <Fact label={t("common.created")}>
               <DateTime value={webhook.created_at} />
             </Fact>

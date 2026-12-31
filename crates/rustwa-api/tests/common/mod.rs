@@ -138,6 +138,10 @@ impl Fixture {
         self.db.pool()
     }
 
+    pub fn schema(&self) -> &str {
+        self.db.schema()
+    }
+
     pub async fn exec(&self, sql: &'static str, id: Uuid) {
         sqlx::query(sql).bind(id).execute(self.sql()).await.unwrap();
     }

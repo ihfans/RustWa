@@ -12,6 +12,8 @@ export interface Webhook {
   failing_since: string | null;
   secret_hint: string;
   previous_secret_expires_at: string | null;
+  /** Null when it is not known or the account no longer exists. */
+  created_by: { id: string; name: string } | null;
   created_at: string;
   updated_at: string;
 }

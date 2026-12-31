@@ -8,6 +8,7 @@ use rustwa_storage::encryption_keys::{self, PURPOSE_DATA};
 use rustwa_tenancy::{Page, TenantTx, db_err};
 use serde_json::json;
 use time::OffsetDateTime;
+use url::Url;
 use uuid::Uuid;
 
 use crate::deliveries;
@@ -36,6 +37,8 @@ const COLUMNS: &str = "id, url, description, events, enabled, disabled_reason, f
     secret_hint,
     CASE WHEN previous_secret_expires_at > now() THEN previous_secret_expires_at END
         AS previous_secret_expires_at,
+    created_by AS creator_id,
+    (SELECT u.name FROM users u WHERE u.id = webhooks.created_by) AS creator_name,
     created_at, updated_at";
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -51,8 +54,19 @@ pub struct Webhook {
     pub failing_since: Option<OffsetDateTime>,
     pub secret_hint: String,
     pub previous_secret_expires_at: Option<OffsetDateTime>,
+    /// `None` when it is not known, or the account no longer exists.
+    pub creator_id: Option<Uuid>,
+    pub creator_name: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+}
+
+/// Host of an endpoint, for alerts and the audit log: the rest of the address may contain a
+/// token.
+pub fn host(url: &str) -> String {
+    let url = Url::parse(url).ok();
+    let host = url.as_ref().and_then(Url::host_str);
+    host.unwrap_or_default().to_owned()
 }
 
 /// Whether a subscription contains the contents of messages. Only somebody who may read
@@ -142,6 +156,8 @@ pub struct NewWebhook<'a> {
     pub url: &'a str,
     pub description: Option<&'a str>,
     pub events: &'a [String],
+    /// The person who creates it, or who created the API key that does.
+    pub created_by: Option<Uuid>,
 }
 
 /// Create a webhook. The secret cannot be read again later. The caller enforces the quota
@@ -170,8 +186,8 @@ pub async fn create(
     let (ciphertext, key_id) = encrypt(tx, kms, SECRET, id, &secret).await?;
     let webhook = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO webhooks (id, tenant_id, url, description, events, encrypted_secret,
-                               secret_key_id, secret_hint)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {COLUMNS}"
+                               secret_key_id, secret_hint, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(tenant_id)
@@ -181,6 +197,7 @@ pub async fn create(
     .bind(ciphertext)
     .bind(key_id)
     .bind(hint(&secret))
+    .bind(new.created_by)
     .fetch_one(&mut **tx)
     .await
     .map_err(db_err)?;

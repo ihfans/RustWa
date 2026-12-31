@@ -1,6 +1,6 @@
 # Notifications
 
-RustWa tells you when a WhatsApp session needs attention. Alerts appear in the inbox (`GET /v1/notifications`, kept for 90 days) and can go to up to 20 email or Telegram channels per workspace.
+RustWa tells you when a WhatsApp session or a webhook needs attention. Alerts appear in the inbox (`GET /v1/notifications`, kept for 90 days) and can go to up to 20 email or Telegram channels per workspace.
 
 | Event | Meaning |
 | --- | --- |
@@ -8,8 +8,11 @@ RustWa tells you when a WhatsApp session needs attention. Alerts appear in the i
 | `session.action_required` | Somebody has to act, for example pair the phone again |
 | `session.recovered` | The session has been back for about 30 seconds after an alert |
 | `webhook.disabled` | A webhook was turned off after failing for too long |
+| `webhook.creator_removed` | A member was removed, and webhooks they created are still on |
 
 Each incident gives one alert of a kind, also when the connection goes up and down or a worker dies. Disconnecting a session yourself gives none. Messages can arrive more than once or out of order.
+
+Removing a member gives one `webhook.creator_removed` alert, however many webhooks are left. It names up to three hosts, not the person: the audit log has that. With a single webhook, `webhook_id` is set. Channels created before this event existed do not receive it until you add it to their `events`; the inbox always does.
 
 ## Channels
 

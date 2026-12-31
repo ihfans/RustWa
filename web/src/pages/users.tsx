@@ -20,11 +20,15 @@ import { authKeys, useCan } from "@/lib/session";
 import {
   fetchMembers,
   type Member,
+  type MemberRemoval,
   removeMember,
   tenantKeys,
   updateMemberRole,
 } from "@/lib/tenant-api";
 import { Invitations } from "@/pages/user-invitations";
+
+const REVIEW_LINK =
+  "font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring";
 
 export function UsersPage() {
   const { t } = useTranslation();
@@ -46,7 +50,7 @@ function MemberList({ me, tenant }: { me: Me; tenant: NonNullable<Me["tenant"]> 
   const [dialog, setDialog] = useState<{ kind: "role" | "remove"; member: Member } | null>(null);
   const close = () => setDialog(null);
   /** Kept for every removal, so a later one does not hide an earlier warning. */
-  const [leftoverKeys, setLeftoverKeys] = useState<{ member: Member; count: number }[]>([]);
+  const [leftovers, setLeftovers] = useState<{ member: Member; left: MemberRemoval }[]>([]);
 
   const canManage = can("user.manage");
   const isOwner = tenant.role === "owner";
@@ -61,16 +65,31 @@ function MemberList({ me, tenant }: { me: Me; tenant: NonNullable<Me["tenant"]> 
 
   return (
     <>
-      {leftoverKeys.map(({ member, count }) => (
+      {leftovers.map(({ member, left }) => (
         <Alert key={member.id}>
-          <p>{t("users.keysStillActive", { name: member.name, count })}</p>
-          {can("api_key.manage") ? (
-            <Link
-              to="/api-keys"
-              className="font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {t("users.reviewKeys")}
-            </Link>
+          {left.active_api_keys > 0 ? (
+            <>
+              <p>
+                {t("users.keysStillActive", { name: member.name, count: left.active_api_keys })}
+              </p>
+              {can("api_key.manage") ? (
+                <Link to="/api-keys" className={REVIEW_LINK}>
+                  {t("users.reviewKeys")}
+                </Link>
+              ) : null}
+            </>
+          ) : null}
+          {left.active_webhooks > 0 ? (
+            <>
+              <p>
+                {t("users.webhooksStillActive", { name: member.name, count: left.active_webhooks })}
+              </p>
+              {can("webhook.manage") ? (
+                <Link to="/webhooks" className={REVIEW_LINK}>
+                  {t("users.reviewWebhooks")}
+                </Link>
+              ) : null}
+            </>
           ) : null}
         </Alert>
       ))}
@@ -163,6 +182,11 @@ function MemberList({ me, tenant }: { me: Me; tenant: NonNullable<Me["tenant"]> 
                     })}
               </p>
               <p className="mt-2">{t("users.removeKeysNote")}</p>
+              {dialog.member.active_webhooks > 0 ? (
+                <p className="mt-2">
+                  {t("users.removeWebhooksNote", { count: dialog.member.active_webhooks })}
+                </p>
+              ) : null}
             </>
           }
           confirmLabel={t("users.remove")}
@@ -171,12 +195,12 @@ function MemberList({ me, tenant }: { me: Me; tenant: NonNullable<Me["tenant"]> 
             await refresh(dialog.member);
             return removal;
           }}
-          onSuccess={({ active_api_keys: count }) => {
+          onSuccess={(left) => {
             const { member } = dialog;
-            if (count > 0) {
-              setLeftoverKeys((current) => [
+            if (left.active_api_keys > 0 || left.active_webhooks > 0) {
+              setLeftovers((current) => [
                 ...current.filter((entry) => entry.member.id !== member.id),
-                { member, count },
+                { member, left },
               ]);
             }
             close();

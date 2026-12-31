@@ -175,5 +175,13 @@ function Subject({ notification }: { notification: AppNotification }) {
       </Link>
     );
   }
+  // About several webhooks.
+  if (notification.type === "webhook.creator_removed" && canOpenWebhook) {
+    return (
+      <Link to="/webhooks" className={className}>
+        {name}
+      </Link>
+    );
+  }
   return name;
 }

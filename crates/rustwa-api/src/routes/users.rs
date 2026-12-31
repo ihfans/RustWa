@@ -2,10 +2,12 @@
 
 use axum::extract::{Path, State};
 use http::Method;
+use rustwa_alerts::inbox;
 use rustwa_auth::with_meta;
 use rustwa_core::IdPrefix;
 use rustwa_storage::audit;
 use rustwa_tenancy::{Permission, TenantRole, members, tenant_tx};
+use rustwa_webhooks::endpoints;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -37,6 +39,8 @@ pub struct Member {
     pub last_login_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Webhooks this person created that are turned on. They stay on when the person is removed.
+    pub active_webhooks: i64,
 }
 
 impl From<members::Member> for Member {
@@ -49,6 +53,7 @@ impl From<members::Member> for Member {
             status: m.status,
             last_login_at: m.last_login_at,
             created_at: m.created_at,
+            active_webhooks: m.active_webhooks,
         }
     }
 }
@@ -124,10 +129,13 @@ pub struct RemovedMember {
     /// API keys this person created that are neither revoked nor expired. They belong to the
     /// tenant and keep working until somebody revokes them.
     pub active_api_keys: i64,
+    /// Webhooks this person created that are turned on. They belong to the tenant and stay on.
+    /// When there are any, the tenant also gets a `webhook.creator_removed` alert.
+    pub active_webhooks: i64,
 }
 
 /// Remove a member from the active tenant. The user account itself remains, and so do the API
-/// keys the person created.
+/// keys and webhooks the person created.
 #[utoipa::path(
     delete, path = "/v1/users/{id}", tag = "users", security(("session" = [])),
     params(("id" = String, Path, description = "User ID (`usr_...`)")),
@@ -148,14 +156,24 @@ pub async fn remove(
     let user_id = parse_id(IdPrefix::User, &id)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
     let removed = members::remove(&mut tx, session.user_id, user_id).await?;
+    let webhooks: Vec<_> = removed
+        .active_webhooks
+        .iter()
+        .map(|w| (w.id, endpoints::host(&w.url)))
+        .collect();
+    let active_webhooks = webhooks.len() as i64;
+    // In the same transaction: one alert for each removal, and none without it.
+    inbox::webhook_creator_removed(&mut tx, &webhooks).await?;
     let entry = auth
         .audit(&meta, "member.removed")
         .resource("user", Some(&display_id(IdPrefix::User, user_id)));
     let entry = with_meta(entry, "role", removed.role.as_str().into());
     let entry = with_meta(entry, "active_api_keys", removed.active_api_keys.into());
+    let entry = with_meta(entry, "active_webhooks", active_webhooks.into());
     audit::insert(&mut *tx, &entry).await?;
     tx.commit().await?;
     Ok(ApiResponse::ok(RemovedMember {
         active_api_keys: removed.active_api_keys,
+        active_webhooks,
     }))
 }

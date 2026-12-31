@@ -3,13 +3,13 @@
 use axum::Extension;
 use axum::extract::{Path, Query, State};
 use http::{HeaderMap, Method, StatusCode};
-use rustwa_auth::with_meta;
+use rustwa_auth::{api_keys, with_meta};
 use rustwa_core::{Error, ErrorCode, IdPrefix};
 use rustwa_crypto::KeyManagementProvider;
 use rustwa_events::EventType;
 use rustwa_storage::audit;
 use rustwa_tenancy::quota::{self, Quota};
-use rustwa_tenancy::{Permission, TenantTx, tenant_tx};
+use rustwa_tenancy::{Permission, TenantTx, members, tenant_tx};
 use rustwa_webhooks::AddressPolicy;
 use rustwa_webhooks::deliveries::{self, DeliveryStatus};
 use rustwa_webhooks::endpoints::{self, Changes, NewWebhook};
@@ -81,10 +81,21 @@ pub struct Webhook {
     /// Until then deliveries are signed with the previous secret as well.
     #[serde(with = "time::serde::rfc3339::option")]
     pub previous_secret_expires_at: Option<OffsetDateTime>,
+    /// Who created the webhook, or the API key that did. `null` when that is not known or the
+    /// account no longer exists. The webhook belongs to the tenant and stays on after its creator
+    /// leaves.
+    pub created_by: Option<WebhookCreator>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WebhookCreator {
+    #[schema(example = "usr_01JFZ8Y3W1N4V9Q2K7T5M6R0AB")]
+    pub id: String,
+    pub name: String,
 }
 
 impl From<endpoints::Webhook> for Webhook {
@@ -99,6 +110,13 @@ impl From<endpoints::Webhook> for Webhook {
             failing_since: w.failing_since,
             secret_hint: w.secret_hint,
             previous_secret_expires_at: w.previous_secret_expires_at,
+            created_by: w
+                .creator_id
+                .zip(w.creator_name)
+                .map(|(id, name)| WebhookCreator {
+                    id: display_id(IdPrefix::User, id),
+                    name,
+                }),
             created_at: w.created_at,
             updated_at: w.updated_at,
         }
@@ -191,6 +209,17 @@ fn may_subscribe(auth: &TenantAuth, events: &[String]) -> Result<(), ApiError> {
             .into());
     }
     Ok(())
+}
+
+/// The person a new webhook is attributed to. Behind an API key that is whoever created the key:
+/// they know its secret, so they may have chosen the address. The membership is held, so that
+/// removing the person at the same time does not miss the webhook.
+async fn creator(tx: &mut TenantTx, auth: &TenantAuth) -> Result<Option<Uuid>, ApiError> {
+    if let Some(key) = auth.api_key_id() {
+        return Ok(api_keys::hold_creator(tx, key).await?);
+    }
+    members::require(tx, auth.caller(), Permission::WebhookManage).await?;
+    Ok(Some(auth.caller()))
 }
 
 async fn record(
@@ -294,6 +323,7 @@ pub async fn create(
         url: &url,
         description: body.description.as_deref(),
         events: &body.events,
+        created_by: creator(&mut tx, &auth).await?,
     };
     let (webhook, secret) = endpoints::create(&mut tx, kms, &new).await?;
     let details = [("host", json!(host)), ("events", json!(webhook.events))];

@@ -269,7 +269,8 @@ pub fn error_message(code: &str, locale: Locale) -> Option<&'static str> {
 /// Title and text of an alert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlertText {
-    /// `{subject}` stands for the name of the session or the host of the webhook.
+    /// `{subject}` stands for the name of the session or the host of the webhook,
+    /// or of several webhooks.
     pub title: &'static str,
     pub text: &'static str,
 }
@@ -315,6 +316,16 @@ pub fn alert_text(event_type: &str, locale: Locale) -> Option<AlertText> {
             (
                 "Webhook ke \"{subject}\" dinonaktifkan",
                 "Semua pengiriman ke webhook ini gagal selama sehari, jadi webhook tidak lagi menerima event. Periksa server Anda, lalu aktifkan kembali webhook di dashboard.",
+            ),
+        ),
+        "webhook.creator_removed" => (
+            (
+                "Still active after its creator was removed: webhook to \"{subject}\"",
+                "Somebody was removed from your workspace, but webhooks they created still receive events. Check in the dashboard whether you still need them and who controls the address. Turn off or delete the ones you do not need.",
+            ),
+            (
+                "Masih aktif setelah pembuatnya dihapus: webhook ke \"{subject}\"",
+                "Seorang anggota telah dihapus dari ruang kerja Anda, tetapi webhook buatannya masih menerima event. Periksa di dashboard apakah webhook itu masih diperlukan dan siapa yang mengendalikan alamatnya. Nonaktifkan atau hapus yang tidak diperlukan.",
             ),
         ),
         "test" => (

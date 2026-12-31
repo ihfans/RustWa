@@ -6,7 +6,7 @@ import { renderAt } from "./render";
 import { fail, makeMe, noFactors, ok } from "./session";
 
 const created = "2026-12-01T00:00:00Z";
-const member = (id: string, name: string, role: string) => ({
+const member = (id: string, name: string, role: string, activeWebhooks = 0) => ({
   id,
   name,
   role,
@@ -14,6 +14,7 @@ const member = (id: string, name: string, role: string) => ({
   status: "active",
   last_login_at: null,
   created_at: created,
+  active_webhooks: activeWebhooks,
 });
 const apiKey = (overrides = {}) => ({
   id: "key_1",
@@ -225,7 +226,7 @@ describe("API keys left behind by a removed user", () => {
     for (const [name, count] of Object.entries(keys)) {
       routes[`DELETE /v1/users/usr_${name}`] = () => {
         left = left.filter((m) => m.name !== name);
-        return ok({ active_api_keys: count });
+        return ok({ active_api_keys: count, active_webhooks: 0 });
       };
     }
     mockFetch(routes);
@@ -258,6 +259,54 @@ describe("API keys left behind by a removed user", () => {
     await removeEveryone({ Dana: 1 }, ["user.manage"]);
     expect(screen.getByText(/Dana was removed, but 1 API key/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Review API keys" })).not.toBeInTheDocument();
+  });
+});
+
+describe("webhooks left behind by a removed user", () => {
+  async function removeDana(removal: object, permissions?: string[]) {
+    let left = [member("usr_1", "Dana", "developer", 2), member("usr_2", "Evan", "agent")];
+    mockFetch({
+      "GET /v1/users": () => ok(left),
+      "DELETE /v1/users/usr_1": () => {
+        left = left.slice(1);
+        return ok(removal);
+      },
+    });
+    const user = userEvent.setup();
+    await renderAt("/users", { me: makeMe(permissions ? { permissions } : {}) });
+    await user.click(await screen.findByRole("button", { name: "Remove Evan" }));
+    expect(within(screen.getByRole("dialog")).queryByText(/active webhook/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Remove Dana" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/^2 active webhooks created by this person stay on/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  }
+
+  it("says so before and after, next to the API keys", async () => {
+    await removeDana({ active_api_keys: 1, active_webhooks: 2 }, [
+      "user.manage",
+      "api_key.manage",
+      "webhook.manage",
+    ]);
+    expect(screen.getByText(/Dana was removed, but 1 API key/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Dana was removed, but 2 webhooks they created are still active."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review webhooks" })).toHaveAttribute(
+      "href",
+      "/webhooks",
+    );
+  });
+
+  it("omits the link for someone who may not manage webhooks", async () => {
+    await removeDana({ active_api_keys: 0, active_webhooks: 1 }, ["user.manage"]);
+    expect(
+      screen.getByText("Dana was removed, but 1 webhook they created is still active."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/API key they created/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Review webhooks" })).toBeNull();
   });
 });
 

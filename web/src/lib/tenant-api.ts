@@ -9,6 +9,8 @@ export interface Member {
   status: string;
   last_login_at: string | null;
   created_at: string;
+  /** Webhooks this person created that are turned on. */
+  active_webhooks: number;
 }
 
 export interface Invitation {
@@ -44,6 +46,8 @@ export interface ApiKey {
 export interface MemberRemoval {
   /** Unrevoked, unexpired keys the removed person created; they keep working. */
   active_api_keys: number;
+  /** Webhooks the removed person created that are turned on; they stay on. */
+  active_webhooks: number;
 }
 
 export interface ApiKeyWithSecret {

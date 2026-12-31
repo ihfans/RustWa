@@ -11,7 +11,7 @@ export interface AppNotification {
   severity: "info" | "warning" | "critical";
   session_id: string | null;
   webhook_id: string | null;
-  /** Name of the session, or host of the webhook address. */
+  /** Name of the session, or host of the webhook address; several hosts without `webhook_id`. */
   subject: string;
   reason: string | null;
   created_at: string;
@@ -47,6 +47,7 @@ export const NOTIFICATION_EVENTS = [
   "session.action_required",
   "session.recovered",
   "webhook.disabled",
+  "webhook.creator_removed",
 ] as const;
 export const MAX_CHANNELS = 20;
 /** How often the unread count and an open list are loaded again. */

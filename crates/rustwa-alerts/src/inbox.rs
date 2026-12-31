@@ -14,6 +14,8 @@ use crate::{AlertType, delivery};
 pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 3600);
 const PURGE_BATCH: i64 = 1000;
 const MAX_SUBJECT_CHARS: usize = 255;
+/// Hosts named in one alert. The rest is counted.
+const MAX_HOSTS: usize = 3;
 
 /// An alert to give.
 #[derive(Debug, Clone)]
@@ -22,7 +24,7 @@ pub struct NewAlert {
     pub alert: AlertType,
     pub session_id: Option<Uuid>,
     pub webhook_id: Option<Uuid>,
-    /// Name of the session, or host of the webhook.
+    /// Name of the session, or host of the webhook. Several hosts are separated by commas.
     pub subject: String,
     pub reason: Option<String>,
 }
@@ -98,6 +100,46 @@ pub async fn webhook_disabled(tx: &mut TenantTx, id: Uuid, host: &str) -> Result
         reason: None,
     };
     publish(tx, &[alert]).await
+}
+
+/// Tell that somebody was removed who created these webhooks, given as ID and host, in the
+/// transaction that does it. One alert, however many there are; it does not say who it was.
+pub async fn webhook_creator_removed(
+    tx: &mut TenantTx,
+    webhooks: &[(Uuid, String)],
+) -> Result<(), Error> {
+    if webhooks.is_empty() {
+        return Ok(());
+    }
+    let alert = NewAlert {
+        tenant_id: tx.tenant_id(),
+        alert: AlertType::WebhookCreatorRemoved,
+        session_id: None,
+        webhook_id: match webhooks {
+            [(id, _)] => Some(*id),
+            _ => None,
+        },
+        subject: name_hosts(webhooks.iter().map(|(_, host)| host.as_str())),
+        reason: None,
+    };
+    publish(tx, &[alert]).await
+}
+
+/// `a.example, b.example, c.example, +2`, each host once.
+fn name_hosts<'a>(hosts: impl Iterator<Item = &'a str>) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for host in hosts {
+        if !names.contains(&host) {
+            names.push(host);
+        }
+    }
+    let more = names.len().saturating_sub(MAX_HOSTS);
+    names.truncate(MAX_HOSTS);
+    let mut text = names.join(", ");
+    if more > 0 {
+        text.push_str(&format!(", +{more}"));
+    }
+    text
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -199,5 +241,21 @@ pub async fn purge(pool: &PgPool, keep: Duration) -> Result<u64, Error> {
         if batch < PURGE_BATCH as u64 {
             return Ok(removed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_are_named_once_and_the_rest_is_counted() {
+        let name = |hosts: &[&str]| name_hosts(hosts.iter().copied());
+        assert_eq!(name(&["a.example"]), "a.example");
+        assert_eq!(
+            name(&["a.example", "b.example", "a.example"]),
+            "a.example, b.example"
+        );
+        assert_eq!(name(&["a", "b", "c", "d", "a", "e"]), "a, b, c, +2");
     }
 }

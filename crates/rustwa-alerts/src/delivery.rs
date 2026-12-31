@@ -26,6 +26,7 @@ use tracing::warn;
 use url::Url;
 use uuid::Uuid;
 
+use crate::AlertType;
 use crate::channels::{self, EMAIL, Target};
 use crate::telegram::{Telegram, TelegramError};
 
@@ -148,6 +149,10 @@ fn compose(about: Option<&About>, locale: Locale, at: &str, site: &Url) -> Resul
     let page = match (about.session_id, about.webhook_id) {
         (Some(id), _) => format!("/sessions/{}", PrefixedId::from_uuid(IdPrefix::Session, id)),
         (None, Some(id)) => format!("/webhooks/{}", PrefixedId::from_uuid(IdPrefix::Webhook, id)),
+        // About several webhooks.
+        (None, None) if about.event_type == AlertType::WebhookCreatorRemoved.as_str() => {
+            "/webhooks".to_owned()
+        }
         (None, None) => "/".to_owned(),
     };
     let mut link = site.clone();
@@ -390,7 +395,6 @@ impl Deliverer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AlertType;
 
     fn about(event_type: &str, subject: &str) -> About {
         About {
@@ -418,6 +422,20 @@ mod tests {
         }
         let test = compose(None, Locale::Id, "x", &site).unwrap();
         assert_eq!(test.title, "Notifikasi uji");
+    }
+
+    #[test]
+    fn an_alert_about_several_webhooks_links_to_the_list() {
+        let site = Url::parse("https://wa.example.com").unwrap();
+        let mut about = about("webhook.creator_removed", "a.example, b.example");
+        (about.session_id, about.reason) = (None, None);
+        let link = |about: &About| {
+            let text = compose(Some(about), Locale::En, "x", &site).unwrap().text;
+            text.lines().last().unwrap().to_owned()
+        };
+        assert_eq!(link(&about), "https://wa.example.com/webhooks");
+        about.webhook_id = Some(Uuid::nil());
+        assert!(link(&about).starts_with("https://wa.example.com/webhooks/whk_0"));
     }
 
     #[test]

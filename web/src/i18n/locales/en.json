@@ -271,7 +271,12 @@
     "removeKeysNote": "API keys this person created keep working until someone revokes them.",
     "keysStillActive_one": "{{name}} was removed, but {{count}} API key they created still works.",
     "keysStillActive_other": "{{name}} was removed, but {{count}} API keys they created still work.",
-    "reviewKeys": "Review API keys"
+    "reviewKeys": "Review API keys",
+    "removeWebhooksNote_one": "{{count}} active webhook created by this person stays on and keeps receiving events.",
+    "removeWebhooksNote_other": "{{count}} active webhooks created by this person stay on and keep receiving events.",
+    "webhooksStillActive_one": "{{name}} was removed, but {{count}} webhook they created is still active.",
+    "webhooksStillActive_other": "{{name}} was removed, but {{count}} webhooks they created are still active.",
+    "reviewWebhooks": "Review webhooks"
   },
   "apiKeys": {
     "description": "Keys that let your applications call the RustWa API.",
@@ -857,6 +862,8 @@
     "MAIL_NOT_CONFIGURED": "No mail server is set up on this instance."
   },
   "webhooks": {
+    "createdBy": "Created by",
+    "creatorUnknown": "Unknown",
     "description": "Addresses of your applications that receive events as they happen.",
     "empty": "No webhooks yet.",
     "create": "Create webhook",
@@ -973,7 +980,8 @@
         "recovered": "Session connected again"
       },
       "webhook": {
-        "disabled": "Webhook turned off after failures"
+        "disabled": "Webhook turned off after failures",
+        "creator_removed": "Webhooks still active after their creator was removed"
       }
     }
   },

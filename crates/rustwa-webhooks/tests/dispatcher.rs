@@ -182,6 +182,7 @@ impl World {
             url,
             description: None,
             events: &events,
+            created_by: None,
         };
         let (webhook, secret) = endpoints::create(&mut tx, &*self.kms, &new).await.unwrap();
         tx.commit().await.unwrap();
@@ -967,6 +968,7 @@ async fn a_tenant_has_a_hundred_webhooks_at_most() {
         url: "https://example.com/",
         description: None,
         events: &events,
+        created_by: None,
     };
     for _ in 0..endpoints::MAX_PER_TENANT {
         endpoints::create(&mut tx, &*w.kms, &new).await.unwrap();

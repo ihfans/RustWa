@@ -24,6 +24,8 @@ pub enum AlertType {
     SessionRecovered,
     /// A webhook was turned off because it kept failing.
     WebhookDisabled,
+    /// Somebody was removed from the tenant, and webhooks they created are still on.
+    WebhookCreatorRemoved,
 }
 
 impl AlertType {
@@ -32,6 +34,7 @@ impl AlertType {
         Self::SessionActionRequired,
         Self::SessionRecovered,
         Self::WebhookDisabled,
+        Self::WebhookCreatorRemoved,
     ];
 
     /// Stable name, part of the public API.
@@ -41,13 +44,16 @@ impl AlertType {
             Self::SessionActionRequired => "session.action_required",
             Self::SessionRecovered => "session.recovered",
             Self::WebhookDisabled => "webhook.disabled",
+            Self::WebhookCreatorRemoved => "webhook.creator_removed",
         }
     }
 
     pub const fn severity(self) -> &'static str {
         match self {
             Self::SessionActionRequired => "critical",
-            Self::SessionDisconnected | Self::WebhookDisabled => "warning",
+            Self::SessionDisconnected | Self::WebhookDisabled | Self::WebhookCreatorRemoved => {
+                "warning"
+            }
             Self::SessionRecovered => "info",
         }
     }

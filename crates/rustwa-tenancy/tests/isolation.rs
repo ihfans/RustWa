@@ -112,9 +112,9 @@ fn seed_sql(table: &str) -> &'static str {
         }
         "webhooks" => {
             "INSERT INTO webhooks (id, tenant_id, url, events, encrypted_secret, secret_key_id,
-                                   secret_hint)
-             SELECT $3, $1, 'https://example.com/', '{*}', 'x', id, 'abcd' FROM encryption_keys
-             WHERE tenant_id = $1 AND $2::uuid IS NOT NULL"
+                                   secret_hint, created_by)
+             SELECT $3, $1, 'https://example.com/', '{*}', 'x', id, 'abcd', $2 FROM encryption_keys
+             WHERE tenant_id = $1"
         }
         "webhook_deliveries" => {
             "INSERT INTO webhook_deliveries (id, tenant_id, webhook_id, event_id, next_attempt_at)
@@ -414,6 +414,85 @@ async fn a_tenant_sees_itself_and_its_members_only() {
         .unwrap();
         assert_eq!(changed.rows_affected(), 0, "{table}");
     }
+    drop(tx);
+    w.cleanup().await;
+}
+
+/// The creator of a webhook stays visible to its tenant, and only to that one.
+#[tokio::test]
+async fn webhooks_of_a_removed_member() {
+    let w = world().await;
+    // The person of tenant B joins A and leaves again.
+    let member = "INSERT INTO tenant_memberships (id, tenant_id, user_id, role)
+                  VALUES ($3, $1, $2, 'developer')";
+    for sql in [member, seed_sql("webhooks")] {
+        sqlx::query(AssertSqlSafe(sql))
+            .bind(w.a)
+            .bind(w.user_b)
+            .bind(new_uuid())
+            .execute(w.db.pool())
+            .await
+            .unwrap();
+    }
+    // Only webhooks count here.
+    sqlx::query("DELETE FROM api_keys")
+        .execute(w.db.pool())
+        .await
+        .unwrap();
+    let ctx = w.context(w.user_a, w.a).await;
+    let mut tx = tenant_tx(&w.app, &ctx).await.unwrap();
+    let page = members::list(&mut tx, None, 10).await.unwrap();
+    let mut counts: Vec<_> = page
+        .items
+        .iter()
+        .map(|m| (m.user_id, m.active_webhooks))
+        .collect();
+    counts.sort();
+    let mut expected = [(w.user_a, 1), (w.user_b, 1)];
+    expected.sort();
+    assert_eq!(counts, expected);
+    // Not the one in tenant B.
+    let removed = members::remove(&mut tx, w.user_a, w.user_b).await.unwrap();
+    assert_eq!(removed.active_webhooks.len(), 1);
+    assert!(!format!("{removed:?}").contains("example.com"));
+    tx.commit().await.unwrap();
+
+    let visible = "SELECT count(*) FROM users WHERE id = $1";
+    let mut tx = tenant_tx(&w.app, &ctx).await.unwrap();
+    let seen: i64 = sqlx::query_scalar(visible)
+        .bind(w.user_b)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 1);
+    drop(tx);
+    // Nor does the tenant of that person learn who else is in A.
+    let ctx = w.context(w.user_b, w.b).await;
+    let mut tx = tenant_tx(&w.app, &ctx).await.unwrap();
+    let seen: i64 = sqlx::query_scalar(visible)
+        .bind(w.user_a)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0);
+    drop(tx);
+    // Without a webhook there is no reason to see the person any more.
+    sqlx::query(
+        "UPDATE webhooks SET enabled = false, disabled_reason = 'user', deleted_at = now()
+                 WHERE tenant_id = $1",
+    )
+    .bind(w.a)
+    .execute(w.db.pool())
+    .await
+    .unwrap();
+    let ctx = w.context(w.user_a, w.a).await;
+    let mut tx = tenant_tx(&w.app, &ctx).await.unwrap();
+    let seen: i64 = sqlx::query_scalar(visible)
+        .bind(w.user_b)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0);
     drop(tx);
     w.cleanup().await;
 }

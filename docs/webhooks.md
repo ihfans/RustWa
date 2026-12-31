@@ -27,6 +27,12 @@ A message with a file has the ID and type of the file in `data.message.media`. G
 - A workspace can have up to 100 webhooks.
 - A webhook that only fails for 24 hours (at least 10 attempts) is disabled, a `webhook.failed` event is recorded, and an [alert](notifications.md) is sent.
 
+## When the creator leaves
+
+A webhook belongs to the workspace, so it stays on after the person who created it is removed. That person may still control the address, so RustWa tells you: `active_webhooks` in `GET /v1/users` and in the answer to `DELETE /v1/users/{id}` counts the webhooks of a person that are on, and the workspace gets a [`webhook.creator_removed` alert](notifications.md). Turn off or delete the ones you do not need. When you keep one, consider rotating its secret.
+
+`created_by` of a webhook says who created it. For a webhook created with an API key, that is the person who created the key. It is `null` when that is not known or the account no longer exists.
+
 ## Verify the signature
 
 | Header | Content |
