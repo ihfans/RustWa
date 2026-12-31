@@ -184,6 +184,30 @@ pub async fn attach(
     }
 }
 
+/// Some messages do not use these files any more. Housekeeping looks at them again soon, and
+/// deletes those that no other message uses.
+///
+/// It skips files that somebody has locked, instead of waiting while it holds locks itself: whoever
+/// queues several files locks them in any order. Housekeeping finds the skipped ones later.
+pub async fn review(tx: &mut TenantTx, ids: &[Uuid]) -> Result<(), Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let tenant_id = tx.tenant_id();
+    sqlx::query(
+        "UPDATE media_files SET kept_at = NULL
+         WHERE tenant_id = $1 AND id IN (
+             SELECT id FROM media_files WHERE tenant_id = $1 AND id = ANY($2)
+             FOR UPDATE SKIP LOCKED)",
+    )
+    .bind(tenant_id)
+    .bind(ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+    Ok(())
+}
+
 /// Delete a file. Messages keep saying what it was, without its name. The object is removed soon
 /// after.
 pub async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<(), Error> {

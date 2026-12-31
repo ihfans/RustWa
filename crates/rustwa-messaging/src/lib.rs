@@ -19,6 +19,7 @@ pub mod conversations;
 pub mod idempotency;
 pub mod messages;
 pub mod queue;
+pub mod retention;
 pub mod view;
 
 pub use content::{Button, Content, SendAs};

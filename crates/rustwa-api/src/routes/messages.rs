@@ -433,7 +433,7 @@ pub struct RetryMessageRequest {
         (status = 202, description = "Queued", body = ApiResponse<Message>),
         (status = 403, description = "PROVIDER_DISABLED", body = ErrorEnvelope),
         (status = 404, description = "NOT_FOUND", body = ErrorEnvelope),
-        (status = 409, description = "RESULT_UNKNOWN: it may have been sent. SESSION_NOT_CONNECTED. CONFLICT: `details.reason` is `not_retryable` unless the message failed", body = ErrorEnvelope),
+        (status = 409, description = "RESULT_UNKNOWN: it may have been sent. SESSION_NOT_CONNECTED. CONFLICT: `details.reason` is `not_retryable` unless the message failed, `contents_removed` when its contents are no longer kept, and `media_deleted` when its file is gone", body = ErrorEnvelope),
         (status = 429, description = "RATE_LIMITED, see Retry-After. `details.scope` is `session` when the message limit of the session is used up", body = ErrorEnvelope)
     )
 )]

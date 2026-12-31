@@ -11,6 +11,7 @@ pub mod media;
 pub mod messages;
 pub mod mfa;
 pub mod notifications;
+pub mod retention;
 pub mod security;
 pub mod sessions;
 pub mod setup;
@@ -37,6 +38,7 @@ pub fn public(state: &AppState) -> ApiRoutes {
         .merge(auth::routes(state))
         .merge(mfa::routes(state))
         .merge(security::routes(state))
+        .merge(retention::routes(state))
         .merge(users::routes(state))
         .merge(invitations::routes(state))
         .merge(api_keys::routes(state))

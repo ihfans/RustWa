@@ -12,5 +12,6 @@ Format: [MADR](https://adr.github.io/madr/) - salin [`0000-template.md`](0000-te
 | [0006](0006-postgresql-only-v1.md) | PostgreSQL saja di v1 | Accepted (provisional) |
 | [0007](0007-uuidv7-prefixed-ids.md) | UUIDv7 + prefiks tampilan | Accepted (provisional) |
 | [0008](0008-whatsapp-rust-evaluation.md) | Evaluasi `whatsapp-rust` untuk provider unofficial | Proposed |
+| [0009](0009-content-encryption-retention.md) | Enkripsi isi pesan dan media per tenant, dan retensi | Accepted (provisional) |
 
 "Provisional" = berlaku untuk pengembangan sekarang, menunggu review arsitektur Fase 0 dan persetujuan Security Owner (belum ditunjuk).

@@ -11,7 +11,7 @@ use crate::access::{Access, ApiRoutes};
 use crate::error::{ErrorBody, ErrorEnvelope};
 use crate::routes::{
     admin, api_keys, audit, auth, conversations, events, invitations, media, messages, mfa,
-    notifications, security, sessions, setup, system, users, webhooks,
+    notifications, retention, security, sessions, setup, system, users, webhooks,
 };
 
 #[derive(OpenApi)]
@@ -53,6 +53,8 @@ use crate::routes::{
         mfa::recovery_codes,
         security::get,
         security::update,
+        retention::get,
+        retention::update,
         users::list,
         users::update,
         users::remove,

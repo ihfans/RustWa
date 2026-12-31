@@ -50,6 +50,10 @@ fn seed_sql(table: &str) -> &'static str {
             "INSERT INTO security_settings (tenant_id)
              SELECT $1 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
         }
+        "retention_settings" => {
+            "INSERT INTO retention_settings (tenant_id, contents_days, metadata_days)
+             SELECT $1, 1, 1 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
+        }
         "jobs" => {
             "INSERT INTO jobs (id, tenant_id, queue, kind)
              SELECT $3, $1, 'default', 'test' WHERE $2::uuid IS NOT NULL"

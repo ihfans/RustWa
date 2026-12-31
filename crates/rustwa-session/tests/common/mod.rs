@@ -100,7 +100,10 @@ impl World {
 
     /// `slow` is how long the sandbox takes to answer for the number `SLOW`.
     pub async fn with_slow_answer(slow: Duration) -> Self {
-        let db = TestDb::new().await;
+        Self::on(TestDb::new().await, slow).await
+    }
+
+    pub async fn on(db: TestDb, slow: Duration) -> Self {
         let app = db.app_pool().await;
         let ctx = tenant(&db, &app, "a").await;
         let files = tempfile::tempdir().unwrap();

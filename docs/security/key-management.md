@@ -14,6 +14,10 @@ Satu file, `RUSTWA_MASTER_KEY_FILE` (base64 dari 32 byte), menjadi asal semua ku
 
 DEK tersimpan di `encryption_keys` hanya dalam bentuk terbungkus. DEK platform dibuat saat orang pertama menyiapkan aplikasi autentikator (TOTP); sejak itu kehilangan master key berarti semua orang harus menyiapkan ulang aplikasi autentikatornya.
 
+Setiap tenant punya DEK sendiri untuk isi pesan (`messages`) dan untuk file media (`media`), dibuat saat pertama kali dipakai. Tanpa master key, pesan dan file tidak bisa disimpan atau dibaca. Desain: [ADR-0009](../adr/0009-content-encryption-retention.md).
+
+**Upgrade dari versi yang belum mengenkripsi isi pesan:** hentikan semua proses versi lama sebelum migrasi. Migrasi mengunci tabel `messages` selama berjalan, jadi sediakan jeda layanan bila tabelnya besar. Worker lalu mengenkripsi data lama di latar belakang (`older contents encrypted` di log). Backup dan arsip WAL dari sebelum itu tetap memuat plaintext sampai kedaluwarsa.
+
 ## Mencadangkan master key
 
 - **Kehilangan file ini berarti kehilangan semua data terenkripsi dan semua backup `.rwbk`.** Tidak ada jalur pemulihan.
@@ -66,6 +70,14 @@ Rewrap **tidak** menolong bila penyerang sudah punya KEK lama dan salinan databa
 - Shredding menghapus semua DEK terbungkus milik tenant. Tidak bisa dibatalkan, dan tenant itu tidak bisa lagi mendapat DEK baru.
 
 **Batas shredding.** DEK terbungkus yang dihapus masih ada di backup lama, arsip WAL, dan halaman tabel sampai `VACUUM`. Dengan master key, salinan itu masih bisa dibuka. Data baru benar-benar hilang setelah semua backup dan WAL dari sebelum shredding kedaluwarsa, atau setelah master key diganti dan **semua** salinan master key lama dihancurkan (backup `.rwbk` lama lalu ikut tidak terbaca). Jangan menjanjikan penghapusan dari backup sebelum salah satunya terpenuhi.
+
+Isi pesan dan file yang belum sempat dienkripsi setelah upgrade tidak dilindungi DEK, jadi shredding tidak membuatnya hilang.
+
+## Retensi dan backup
+
+Setelah upgrade, tenant yang sudah ada punya 30 hari untuk menentukan masa simpannya sebelum penghapusan dimulai.
+
+Isi pesan dan file yang dihapus oleh retensi tetap ada di backup dan arsip WAL yang dibuat sebelumnya, sampai backup itu kedaluwarsa. Batasi umur backup sesuai janji Anda kepada pengguna. Setelah memulihkan backup lama, worker menghapus lagi isi yang sudah lewat masanya pada putaran berikutnya.
 
 ## Audit log
 

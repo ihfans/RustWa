@@ -277,6 +277,7 @@ describe("workspace security", () => {
       "GET /v1/auth/me": () => ok(makeMe({ permissions: ["security.manage"] })),
       "GET /v1/auth/sessions": () => ok([]),
       "GET /v1/auth/mfa": () => ok(noFactors),
+      "GET /v1/retention/settings": () => ok({ contents_days: 90, metadata_days: 730 }),
       "GET /v1/security/settings": () => ok(settings),
       "PATCH /v1/security/settings": (_url, init) => {
         sent.push(sentBody(init));

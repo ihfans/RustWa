@@ -18,6 +18,10 @@ Events about messages also carry the message as it is at the time of sending in 
 
 A message with a file has the ID and type of the file in `data.message.media`. Get the contents from `GET /v1/media/{id}/content`. If a received file could not be stored, `content.media_id` is `null` and `content.unavailable` says why: `too_large`, `unsupported_type`, `malware`, `quota_exceeded` or `not_stored`. Files come from strangers: treat them as untrusted.
 
+Message contents and files are removed after the retention period of the workspace (90 days by default). A delivery repeated after that has `contents_removed_at` set, and `content` holds only the `type`.
+
+`contents_unreadable` is `true` when the contents are stored but cannot be decrypted, for example because the key of the workspace was destroyed. `content` then holds only the `type` as well, or `sender_name` or the name of the file is missing. Repeating the delivery does not help.
+
 ## Delivery
 
 - Answer with a 2xx status within 10 seconds. Redirects are not followed.

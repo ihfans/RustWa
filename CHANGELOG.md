@@ -52,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Tenant quota `max_messages_per_month` for outbound messages, unlimited unless a plan or an override sets it. Every message accepted into the queue counts once in its calendar month (UTC); retries and repeated `Idempotency-Key` requests do not count. When it is used up, sending answers `QUOTA_EXCEEDED` with `details.resets_at`. `GET /admin/v1/tenants/{id}/quotas` has a new field `resets_at`.
 - `RUSTWA_PROVIDER_SANDBOX_ENABLED`: the sandbox is on by default, except in production.
 - Warning when a removed member leaves active webhooks behind: `active_webhooks` for each member and in the answer to a removal, and a `webhook.creator_removed` alert. The webhooks stay on. Webhooks show who created them (`created_by`). Existing notification channels have to subscribe to the new alert.
+- Retention: message contents and files are removed after 90 days and message metadata after 2 years. `GET` and `PATCH /v1/retention/settings` and a card in the dashboard settings change this per workspace. Messages show `contents_removed_at`. Backups made earlier keep removed contents until they expire.
+  **Upgrading:** nothing is removed from existing workspaces in the first 30 days after the upgrade. After that, everything older than the periods above is deleted for good. Set longer periods before then to keep more; `deletion_starts_at` and the dashboard show when it starts.
 
 ### Fixed
 
@@ -61,6 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Message contents, contact names and media files are always encrypted with a key of the tenant. Sending, receiving and reading them needs `RUSTWA_MASTER_KEY_FILE`. The worker encrypts existing data in the background. Stop every older server process before this upgrade: it can neither read encrypted messages nor store new ones. The migrations lock the `messages` table while they run, so plan a pause when it is large.
+- Messages whose contents cannot be decrypted are marked with `contents_unreadable`. They do not make a list, an event stream or a webhook fail.
 - `DELETE /v1/sessions/{id}`, `/v1/webhooks/{id}` and `/v1/notification-channels/{id}` with an API key have to be confirmed. The first request answers 409 `CONFIRMATION_REQUIRED` with a `confirmation_token` in `details`; repeat the request with that token in `X-RustWa-Confirmation`. A token works once, for 5 minutes, for that key and resource only. It prevents accidents, not misuse of a stolen key, so grant `session.delete`, `webhook.manage` and `notification.manage` only where they are needed. Nothing changes in the dashboard.
 - The server refuses to start when the loaded master keys cannot open every stored encryption key. `RUSTWA_ALLOW_UNREADABLE_KEYS=true` overrides this when a key is lost for good.
 - `rustwa-server backup` refuses database roles that are subject to row-level security. Use `rustwa_backup`.

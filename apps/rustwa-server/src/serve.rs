@@ -460,6 +460,10 @@ pub async fn run(config: Config) -> Result<()> {
             });
         }
         tokio::spawn(media.housekeeping(shutdown.clone()));
+        tokio::spawn(rustwa_messaging::retention::run(
+            pool.clone(),
+            shutdown.clone(),
+        ));
         tokio::spawn(rustwa_events::retention::run(
             pool.clone(),
             config.events_retention(),

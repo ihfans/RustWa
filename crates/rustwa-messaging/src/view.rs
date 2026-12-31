@@ -35,14 +35,19 @@ pub struct Message {
     /// Name chosen by the sender. Untrusted, like all inbound content.
     pub sender_name: Option<String>,
     /// Object with a `type`: the types that can be sent, and `unsupported` for received content
-    /// that this version cannot represent.
+    /// that this version cannot represent. Only the `type` is left when `contents_removed_at` is
+    /// set.
     #[schema(value_type = Object)]
     pub content: Value,
+    /// When the contents were removed because the workspace does not keep them longer. `null`
+    /// while the message still has them.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub contents_removed_at: Option<OffsetDateTime>,
     /// `true` when something of the contents, `sender_name` or the name of the file is stored but
     /// cannot be decrypted, for example because its key was destroyed. What is missing is `null`,
     /// and `content` has only its `type` when that is it. Reading the message again does not help.
     pub contents_unreadable: bool,
-    /// The file of a media message.
+    /// The file of a media message, `null` once the contents were removed.
     pub media: Option<Media>,
     /// Message being answered.
     pub reply_to: Option<String>,
@@ -135,6 +140,7 @@ impl From<messages::Message> for Message {
             from,
             sender_name: m.sender_name.map(|n| n.into_inner()),
             content: m.content.into_inner(),
+            contents_removed_at: m.contents_removed_at,
             contents_unreadable: m.contents_unreadable,
             media: m.media.map(Into::into),
             reply_to: m.reply_to.map(|id| display_id(IdPrefix::Message, id)),

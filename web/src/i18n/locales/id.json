@@ -522,6 +522,21 @@
     "networksHint": "Alamat atau rentang seperti 203.0.113.0/24, berlaku juga untuk API key. Kosongkan untuk mengizinkan semua.",
     "saved": "Pengaturan keamanan disimpan."
   },
+  "retention": {
+    "title": "Lama penyimpanan pesan",
+    "description": "Data yang lebih lama dihapus otomatis. Pesan yang masih menunggu dikirim tidak pernah dihapus.",
+    "contents": "Isi pesan dan file (hari)",
+    "contentsHint": "Teks, nama kontak, dan file. Setelah itu, pesan hanya menunjukkan bahwa isinya sudah dihapus.",
+    "metadata": "Riwayat pesan (hari)",
+    "metadataHint": "Nomor telepon, status, dan waktu. Setelah itu, pesannya sendiri dihapus.",
+    "invalid": "Masukkan bilangan bulat dari {{min}} sampai {{max}}.",
+    "tooLong": "Isi pesan tidak bisa disimpan lebih lama daripada riwayat pesan.",
+    "shorter": "Semua yang lebih lama dari masa baru dihapus permanen dalam sekitar satu jam. Backup tetap menyimpannya sampai kedaluwarsa.",
+    "shorterLater": "Mulai {{date}}, semua yang lebih lama dari masa baru dihapus permanen. Backup tetap menyimpannya sampai kedaluwarsa.",
+    "starts": "Tidak ada yang dihapus sebelum {{date}}. Sampai saat itu, tentukan berapa lama pesan disimpan.",
+    "save": "Simpan masa penyimpanan",
+    "saved": "Masa penyimpanan disimpan."
+  },
   "links": {
     "unusableTitle": "Tautan ini tidak berfungsi"
   },

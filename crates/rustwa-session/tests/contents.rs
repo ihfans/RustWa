@@ -235,7 +235,7 @@ async fn ciphertext_works_only_where_it_was_written() {
     };
     for from in [second, foreign] {
         let found = copy(from).await;
-        assert!(found.contents_unreadable);
+        assert!(found.contents_unreadable && found.contents_removed_at.is_none());
         assert_eq!(*found.content, json!({"type": "text"}));
     }
     // The others in the list, on the next page, and in events are not affected.

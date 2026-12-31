@@ -212,7 +212,9 @@ pub(crate) async fn touch(
         "UPDATE conversations
          SET last_message_id = GREATEST(last_message_id, $3), last_message_at = now(),
              encrypted_display_name = COALESCE($4, encrypted_display_name),
-             display_name = CASE WHEN $4 IS NULL THEN display_name END, updated_at = now()
+             display_name = CASE WHEN $4 IS NULL THEN display_name END,
+             display_name_at = CASE WHEN $4 IS NULL THEN display_name_at ELSE now() END,
+             updated_at = now()
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)

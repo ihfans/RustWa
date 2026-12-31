@@ -115,7 +115,7 @@ Trust boundary: **TB1** internet ↔ edge; **TB2** edge ↔ proses aplikasi (ide
 | --- | --- | --- | --- | --- |
 | T-MSG-1 | T | Pesan terkirim dua kali karena worker mati atau klien mengulang permintaan | S/T | Status `PROCESSING` ditulis sebelum kirim, sisa worker mati menjadi `UNKNOWN`, fencing lease, `Idempotency-Key` (ada, teruji termasuk `kill -9`) |
 | T-MSG-2 | I | Isi pesan atau nomor bocor lewat log, event, atau error | S/T | Tipe `Redacted`, event hanya ID dan kode, error hanya kode stabil (ada, teruji) |
-| T-MSG-3 | I | Isi pesan terbaca dari database atau backup yang dicuri | S/T | RLS, role DB terpisah, backup terenkripsi. **Sisa:** `payload` dan jawaban idempotency belum terenkripsi per kolom, retensi belum ada |
+| T-MSG-3 | I | Isi pesan terbaca dari database atau backup yang dicuri | S/T | Isi, nama, dan jawaban idempotency selalu terenkripsi dengan DEK tenant dan terikat ke barisnya; isi dihapus setelah 90 hari secara default (ada, teruji); RLS, role DB terpisah, backup terenkripsi. **Sisa:** nomor telepon dan metadata terbaca, isi tidak bisa dicari lewat SQL, isi yang sudah dihapus masih ada di backup dan WAL lama |
 | T-MSG-4 | T | Pengirim memakai ulang ID pesan orang lain agar pesannya dianggap duplikat | R/S | Dedupe hanya dalam percakapan dan pengirim yang sama (ada, teruji) |
 | T-MSG-5 | D | Pesan masuk yang sengaja rusak (NUL, ID kosong atau raksasa) menghentikan sesi | S/S | Dibersihkan atau dibuang sebelum disimpan (ada, teruji) |
 | T-MSG-6 | D | Satu tenant atau kiriman massal menghabiskan kapasitas | T/S | Pengirim per sesi, jatah bersamaan, prioritas, bulk paling banyak 100 per permintaan, batas laju per pemanggil, tenant, dan sesi (ada, teruji). **Sisa:** kuota pesan belum ada |
@@ -209,7 +209,7 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | T-MED-3 | D | Decompression/pixel bomb | S/S | Batas 50 megapiksel dan 16.384 piksel per sisi, dibaca dari header; server tidak mendekode gambar (ada, teruji) |
 | T-MED-4 | I | Metadata EXIF berisi lokasi | S/R | Belum ada: rencana opsi hapus EXIF per tenant |
 | T-MED-5 | D | Banyak unggahan atau unduhan besar menghabiskan memori atau disk | S/T | Batas ukuran per file, 32 file bersamaan per proses dan 8 per tenant, kuota `max_media_bytes`, file tak terpakai dihapus setelah sehari (ada) |
-| T-MED-6 | I | Isi file dibaca dari disk, bucket, atau backup yang bocor | R/T | File lokal hanya bisa dibaca akun server (ada). Aplikasi **tidak** mengenkripsi file; andalkan enkripsi disk atau bucket |
+| T-MED-6 | I | Isi file dibaca dari disk, bucket, atau backup yang bocor | R/T | File selalu dienkripsi dengan DEK tenant sebelum disimpan (ada, teruji); file lokal hanya bisa dibaca akun server (ada). **Sisa:** ukuran dan tipe file terbaca; file lama yang rusak tetap plaintext dan dicatat sebagai error |
 | T-MED-7 | E | Path traversal lewat nama file | R/T | Nama tidak pernah menjadi path; objek disimpan dengan ID (ada, teruji) |
 
 ## 11. Panel Super Admin

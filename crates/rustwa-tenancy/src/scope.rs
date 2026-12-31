@@ -139,6 +139,8 @@ pub enum PlatformAccess<'a> {
     MediaHousekeeping,
     /// Finding tenants with contents from before encryption, and encrypting those.
     ContentEncryption,
+    /// Finding tenants with messages that are older than they keep.
+    MessageRetention,
     /// Removing events that are older than the retention period.
     EventRetention,
     /// Finding events and webhook deliveries that are due, and claiming them.
@@ -171,6 +173,7 @@ impl PlatformAccess<'_> {
             PlatformAccess::MediaLink => "media_link",
             PlatformAccess::MediaHousekeeping => "media_housekeeping",
             PlatformAccess::ContentEncryption => "content_encryption",
+            PlatformAccess::MessageRetention => "message_retention",
             PlatformAccess::EventRetention => "event_retention",
             PlatformAccess::WebhookDispatch => "webhook_dispatch",
             PlatformAccess::Alerts => "alerts",

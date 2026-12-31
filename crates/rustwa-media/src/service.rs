@@ -397,7 +397,7 @@ impl MediaService {
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
-        let old: Vec<Uuid> = sqlx::query_scalar(
+        let mut old: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM media_files
              WHERE status = 'READY' AND kept_at IS NULL AND created_at < now() - interval '1 day'
              ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
@@ -406,6 +406,18 @@ impl MediaService {
         .fetch_all(&mut *tx)
         .await
         .map_err(db_err)?;
+        // Messages lose their contents and are deleted, so files that were in use are looked at
+        // again. Most of them earlier than this, see `files::review`.
+        let kept: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM media_files
+             WHERE status = 'READY' AND kept_at < now() - interval '7 days'
+             ORDER BY kept_at LIMIT $1 FOR UPDATE SKIP LOCKED",
+        )
+        .bind(BATCH)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        old.extend(kept);
         if !old.is_empty() {
             // After the lock, so that it sees every message that was attached before.
             sqlx::query(

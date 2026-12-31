@@ -69,6 +69,14 @@ export interface SecuritySettings {
   ip_allowlist: string[];
 }
 
+/** In days. */
+export interface RetentionSettings {
+  contents_days: number;
+  metadata_days: number;
+  /** Nothing is removed before this. */
+  deletion_starts_at: string | null;
+}
+
 export interface AuditEntry {
   id: string;
   actor_type: string;
@@ -89,6 +97,7 @@ export const tenantKeys = {
   apiKeys: (tenantId: string) => ["tenant", tenantId, "api-keys"] as const,
   audit: (tenantId: string) => ["tenant", tenantId, "audit"] as const,
   security: (tenantId: string) => ["tenant", tenantId, "security"] as const,
+  retention: (tenantId: string) => ["tenant", tenantId, "retention"] as const,
   providers: (tenantId: string) => ["tenant", tenantId, "providers"] as const,
   sessions: (tenantId: string) => ["tenant", tenantId, "sessions"] as const,
   sessionList: (tenantId: string) => ["tenant", tenantId, "sessions", "list"] as const,
@@ -171,6 +180,21 @@ export function fetchAuditLogs(
   signal?: AbortSignal,
 ): Promise<Page<AuditEntry>> {
   return fetchPage(withQuery("/v1/audit-logs", { cursor }), signal);
+}
+
+export async function fetchRetentionSettings(signal?: AbortSignal): Promise<RetentionSettings> {
+  const options = signal ? { signal } : {};
+  return (await apiRequest<RetentionSettings>("/v1/retention/settings", options)).data;
+}
+
+export async function updateRetentionSettings(
+  input: Omit<RetentionSettings, "deletion_starts_at">,
+): Promise<RetentionSettings> {
+  const res = await apiRequest<RetentionSettings>("/v1/retention/settings", {
+    method: "PATCH",
+    body: input,
+  });
+  return res.data;
 }
 
 export async function fetchSecuritySettings(signal?: AbortSignal): Promise<SecuritySettings> {

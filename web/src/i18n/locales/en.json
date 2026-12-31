@@ -522,6 +522,21 @@
     "networksHint": "Addresses or ranges such as 203.0.113.0/24, also for API keys. Leave empty to allow any.",
     "saved": "Security settings saved."
   },
+  "retention": {
+    "title": "How long messages are kept",
+    "description": "Older data is removed automatically. Messages waiting to be sent are never removed.",
+    "contents": "Contents and files (days)",
+    "contentsHint": "Text, contact names and files. After this, a message only shows that its contents were removed.",
+    "metadata": "Message history (days)",
+    "metadataHint": "Phone number, status and times. After this, the message itself is deleted.",
+    "invalid": "Enter a whole number from {{min}} to {{max}}.",
+    "tooLong": "Contents cannot be kept longer than the message history.",
+    "shorter": "Everything older than the new period is removed for good within about an hour. Backups keep it until they expire.",
+    "shorterLater": "From {{date}}, everything older than the new period is removed for good. Backups keep it until they expire.",
+    "starts": "Nothing is deleted before {{date}}. Until then, choose how long to keep messages.",
+    "save": "Save periods",
+    "saved": "Retention periods saved."
+  },
   "links": {
     "unusableTitle": "This link does not work"
   },

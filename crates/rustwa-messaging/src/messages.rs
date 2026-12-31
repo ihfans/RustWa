@@ -137,8 +137,11 @@ pub struct Message {
     /// The other person, `None` for messages to a group.
     pub counterpart: Option<PhoneNumber>,
     pub sender_name: Option<Redacted<String>>,
-    /// Object with a `type`. See [`Content`]; inbound messages have a few more types.
+    /// Object with a `type`. See [`Content`]; inbound messages have a few more types. Only the
+    /// `type` is left once the contents were removed.
     pub content: Redacted<Value>,
+    /// When the retention period of the contents was over.
+    pub contents_removed_at: Option<OffsetDateTime>,
     /// Something of the contents, the name of the sender or of the file is stored but cannot be
     /// decrypted. It is missing here, and only the `type` of the content is left when that is it.
     pub contents_unreadable: bool,
@@ -171,6 +174,7 @@ struct Row {
     payload: Option<Value>,
     encrypted_payload: Option<Vec<u8>>,
     message_type: String,
+    contents_removed_at: Option<OffsetDateTime>,
     media_id: Option<Uuid>,
     reply_to_message_id: Option<Uuid>,
     status: String,
@@ -189,7 +193,8 @@ struct Row {
 
 const SELECT: &str = "SELECT m.id, m.session_id, m.conversation_id, m.direction,
         COALESCE(m.sender, CASE WHEN c.kind = 'person' THEN c.address END) AS counterpart,
-        m.sender_name, m.encrypted_sender_name, m.payload, m.encrypted_payload, m.message_type, m.media_id,
+        m.sender_name, m.encrypted_sender_name, m.payload, m.encrypted_payload, m.message_type,
+        m.contents_removed_at, m.media_id,
         m.reply_to_message_id, m.status, m.error_code, m.error_reason, m.priority, m.attempt_count,
         CASE WHEN m.status = 'QUEUED' THEN m.next_attempt_at END AS next_attempt_at,
         m.expires_at, m.created_at, m.updated_at, m.sent_at, m.delivered_at, m.read_at
@@ -217,6 +222,7 @@ async fn load(
         let content = match payload {
             Some(content) => content,
             None if bad => json!({ "type": row.message_type }),
+            None if row.contents_removed_at.is_some() => json!({ "type": row.message_type }),
             None => return Err(Error::internal("message without contents in database")),
         };
         let media = files.iter().find(|f| Some(f.id) == row.media_id).cloned();
@@ -244,6 +250,7 @@ impl Message {
             sender_name: row.sender_name.map(Redacted::new),
             content: content.into(),
             contents_unreadable,
+            contents_removed_at: row.contents_removed_at,
             reply_to: row.reply_to_message_id,
             status: MessageStatus::parse(&row.status)?,
             error: row.error_code.map(|code| MessageError {
@@ -391,7 +398,8 @@ pub struct NewMessage {
 }
 
 /// Provider ID of a message in the chat with this address, `None` when there is no such message or
-/// it was never sent.
+/// it was never sent. The message stays until the transaction ends, so that one that refers to it
+/// can be queued.
 pub(crate) async fn external_id(
     tx: &mut TenantTx,
     session_id: Uuid,
@@ -404,7 +412,8 @@ pub(crate) async fn external_id(
         "SELECT m.external_message_id FROM messages m
          JOIN conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id
          WHERE m.tenant_id = $1 AND m.id = $2 AND m.session_id = $3
-           AND c.kind = $4 AND c.address = $5",
+           AND c.kind = $4 AND c.address = $5
+         FOR KEY SHARE OF m",
     )
     .bind(tenant_id)
     .bind(id)
@@ -445,7 +454,8 @@ pub async fn enqueue(
         let found = external_id(tx, session_id, kind, &address, target).await?;
         references.reply_to = Some(found.ok_or_else(|| invalid("reply_to"))?);
     }
-    if let Some(target) = new.content.reaction_target()? {
+    let reaction_to = new.content.reaction_target()?;
+    if let Some(target) = reaction_to {
         references.reaction_target = external_id(tx, session_id, kind, &address, target).await?;
     }
     let media_id = new.content.media_id()?;
@@ -468,9 +478,9 @@ pub async fn enqueue(
     sqlx::query(
         "INSERT INTO messages (id, tenant_id, session_id, conversation_id, direction, message_type,
                                encrypted_payload, reply_to_message_id, status, priority, next_attempt_at,
-                               ttl_seconds, expires_at, media_id)
+                               ttl_seconds, expires_at, media_id, reaction_to_message_id)
          VALUES ($1, $2, $3, $4, 'outbound', $5, $6, $7, 'QUEUED', $8, now(), $9,
-                 now() + make_interval(secs => $9), $10)",
+                 now() + make_interval(secs => $9), $10, $11)",
     )
     .bind(id)
     .bind(tenant_id)
@@ -482,6 +492,7 @@ pub async fn enqueue(
     .bind(new.priority.level())
     .bind(i32::try_from(new.ttl_seconds).map_err(Error::internal)?)
     .bind(media_id)
+    .bind(reaction_to)
     .execute(&mut **tx)
     .await
     .map_err(db_err)?;
@@ -501,8 +512,9 @@ pub async fn retry(
     accept_duplicate: bool,
 ) -> Result<Message, Error> {
     let tenant_id = tx.tenant_id();
-    let (status, media_id): (String, Option<Uuid>) = sqlx::query_as(
-        "SELECT status, media_id FROM messages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    let (status, media_id, removed): (String, Option<Uuid>, bool) = sqlx::query_as(
+        "SELECT status, media_id, contents_removed_at IS NOT NULL
+         FROM messages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(tenant_id)
     .bind(id)
@@ -516,6 +528,9 @@ pub async fn retry(
         MessageStatus::Unknown => return Err(ErrorCode::ResultUnknown.into()),
         _ => return Err(conflict("not_retryable")),
     }
+    if removed {
+        return Err(conflict("contents_removed"));
+    }
     if let Some(media_id) = media_id
         && rustwa_media::files::attach(tx, keys, media_id)
             .await?
@@ -523,6 +538,18 @@ pub async fn retry(
     {
         return Err(conflict("media_deleted"));
     }
+    // What it replies or reacts to stays from now on. If that is gone, sending says so.
+    sqlx::query(
+        "SELECT 1 FROM messages m WHERE tenant_id = $1 AND id IN (
+             SELECT unnest(ARRAY[reply_to_message_id, reaction_to_message_id])
+             FROM messages WHERE tenant_id = $1 AND id = $2)
+         FOR KEY SHARE OF m",
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
     sqlx::query(
         "UPDATE messages
          SET status = 'QUEUED', error_code = NULL, error_reason = NULL, retry_count = 0,

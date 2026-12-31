@@ -30,6 +30,7 @@ import { usePagedQuery } from "@/lib/paging";
 import { authKeys } from "@/lib/session";
 import { useAction } from "@/lib/use-action";
 import { SecondFactorsCard } from "./settings-mfa";
+import { RetentionCard } from "./settings-retention";
 import { WorkspaceSecurityCard } from "./settings-security";
 
 export function SettingsPage() {
@@ -40,6 +41,7 @@ export function SettingsPage() {
       <PasswordCard />
       <SecondFactorsCard />
       <WorkspaceSecurityCard />
+      <RetentionCard />
       <SessionsSection />
     </div>
   );
