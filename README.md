@@ -47,7 +47,7 @@ Legend: ✅ done · 🚧 in progress · 🗓 planned
 | Identity | Passkeys (required for platform admins), authenticator apps (TOTP), recovery codes | ✅ |
 | Identity | Workspace security policy: require two-step sign-in, idle timeout, session length, IP allowlist | ✅ |
 | Identity | Email invitations, password reset, notices for new sign-ins and security changes | ✅ |
-| Identity | Per-tenant quotas (members, API keys, WhatsApp sessions, webhooks and media storage so far; message quotas are planned) | 🚧 |
+| Identity | Per-tenant quotas (members, API keys, WhatsApp sessions, webhooks, media storage and messages per month) | ✅ |
 | Security | Envelope encryption for authenticator secrets, session keys and pairing data | ✅ |
 | Security | Master key rotation without downtime (`rustwa-server keys rewrap`) | ✅ |
 | Security | Confirmation token before an API key can delete a WhatsApp session, webhook or notification channel | ✅ |
@@ -58,7 +58,7 @@ Legend: ✅ done · 🚧 in progress · 🗓 planned
 | Messaging | Real-time events over SSE with replay after a reconnect | ✅ |
 | Messaging | [Signed webhooks](docs/webhooks.md): retries, delivery history, secret rotation, SSRF protection | ✅ |
 | Core | API rate limits per address, person, API key, workspace and WhatsApp session | ✅ |
-| Messaging | [Alerts](docs/notifications.md) for disconnected sessions and disabled webhooks: dashboard inbox, email and Telegram | ✅ |
+| Messaging | [Alerts](docs/notifications.md) for disconnected sessions, disabled webhooks and webhooks left behind by removed members: dashboard inbox, email and Telegram | ✅ |
 | Providers | Official WhatsApp Cloud API (Meta WhatsApp Business Platform) | 🗓 |
 | Providers | WhatsApp Web multi-device (unofficial, isolated behind a feature flag) | 🗓 |
 | CRM | Contacts, custom fields, tags, segments, import/export, consent & opt-out | 🗓 |
