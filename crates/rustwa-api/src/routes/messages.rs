@@ -11,7 +11,8 @@ use rustwa_messaging::messages::{self, Direction, Filter, MessageStatus, NewMess
 pub use rustwa_messaging::view::{Message, MessageError};
 use rustwa_provider::CapabilitySet;
 use rustwa_session::sessions;
-use rustwa_tenancy::{Permission, TenantTx, quota, tenant_tx};
+use rustwa_storage::contents::PURPOSE_MESSAGES;
+use rustwa_tenancy::{Permission, TenantTx, content_tx, quota, tenant_tx};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -163,12 +164,17 @@ async fn submit(
     default: messages::Priority,
 ) -> Result<(Vec<Value>, bool), ApiError> {
     let key = idempotency_key(headers)?;
-    let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
+    let mut keys = state.content_keys();
+    let mut tx = content_tx(state.pool(), &auth.ctx, &mut keys, PURPOSE_MESSAGES).await?;
+    let mut claim = None;
     if let Some(key) = key {
         let request = idempotency::fingerprint(operation, &(session_id, &request))?;
-        if let Begin::Replay(answer) = idempotency::begin(&mut tx, key, &request).await? {
-            let answer = serde_json::from_value(answer).map_err(Error::internal)?;
-            return Ok((answer, true));
+        match idempotency::begin(&mut tx, &mut keys, key, &request).await? {
+            Begin::New(new) => claim = Some(new),
+            Begin::Replay(answer) => {
+                let answer = serde_json::from_value(answer).map_err(Error::internal)?;
+                return Ok((answer, true));
+            }
         }
     }
     let offered = open_outbox(state, &mut tx, session_id).await?;
@@ -197,7 +203,7 @@ async fn submit(
     for (index, message) in request.messages.into_iter().enumerate() {
         let queued = async {
             let new = message.parse(default)?;
-            let queued = messages::enqueue(&mut tx, session_id, offered, &new).await?;
+            let queued = messages::enqueue(&mut tx, &mut keys, session_id, offered, &new).await?;
             Ok::<_, ApiError>(queued)
         };
         let queued = queued
@@ -207,8 +213,8 @@ async fn submit(
     }
     // After the messages, because every session of the tenant waits for this counter.
     quota::consume_messages(&mut tx, &auth.ctx, count).await?;
-    if let Some(key) = key {
-        idempotency::complete(&mut tx, key, &json!(answer)).await?;
+    if let Some(claim) = claim {
+        idempotency::complete(&mut tx, &mut keys, &claim, &json!(answer)).await?;
     }
     // First: if the answer to the commit is lost, the messages may be stored all the same.
     charge.keep();
@@ -362,8 +368,9 @@ pub async fn list(
     Query(query): Query<MessageQuery>,
 ) -> Result<ApiResponse<Vec<Message>>, ApiError> {
     let filter = query.parse()?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    let page = messages::list(&mut tx, &filter, paging.limit, paging.cursor).await?;
+    let page = messages::list(&mut tx, &mut keys, &filter, paging.limit, paging.cursor).await?;
     tx.commit().await?;
     Ok(paged(page, Message::from))
 }
@@ -383,8 +390,9 @@ pub async fn get(
     Path(id): Path<String>,
 ) -> Result<ApiResponse<MessageDetails>, ApiError> {
     let id = parse_id(IdPrefix::Message, &id)?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    let message = messages::get(&mut tx, id).await?;
+    let message = messages::get(&mut tx, &mut keys, id).await?;
     let attempts = messages::attempts(&mut tx, id, MAX_ATTEMPTS).await?;
     tx.commit().await?;
     Ok(ApiResponse::ok(MessageDetails {
@@ -436,15 +444,16 @@ pub async fn retry(
     ApiJson(body): ApiJson<RetryMessageRequest>,
 ) -> Result<ApiResponse<Message>, ApiError> {
     let id = parse_id(IdPrefix::Message, &id)?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    let failed = messages::get(&mut tx, id).await?;
+    let failed = messages::get(&mut tx, &mut keys, id).await?;
     open_outbox(&state, &mut tx, failed.session_id).await?;
     let transactional = usize::from(failed.priority == messages::Priority::Transactional);
     let charge =
         state
             .rate_limits()
             .check_messages(failed.session_id, transactional, 1 - transactional)?;
-    let message = messages::retry(&mut tx, id, body.accept_duplicate).await?;
+    let message = messages::retry(&mut tx, &mut keys, id, body.accept_duplicate).await?;
     // First: if the answer to the commit is lost, the messages may be stored all the same.
     charge.keep();
     tx.commit().await?;

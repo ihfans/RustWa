@@ -230,6 +230,20 @@ pub async fn get_or_create_active(
     Ok(key)
 }
 
+/// The active DEK, `None` when there is none yet. Never creates one and takes no lock.
+pub async fn get_active(
+    conn: &mut PgConnection,
+    kms: &dyn KeyManagementProvider,
+    tenant_id: Option<Uuid>,
+    purpose: &str,
+) -> Result<Option<DataKey>> {
+    ensure_context(&mut *conn, tenant_id).await?;
+    match find_active(conn, tenant_id, purpose).await? {
+        Some(row) => Ok(Some(row.unwrap(kms).await?)),
+        None => Ok(None),
+    }
+}
+
 /// Muat DEK menurut `key_id` (termasuk yang sudah `retiring`) untuk dekripsi.
 pub async fn load(
     conn: &mut PgConnection,

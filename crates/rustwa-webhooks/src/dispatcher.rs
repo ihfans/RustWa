@@ -13,6 +13,7 @@ use rustwa_crypto::KeyManagementProvider;
 use rustwa_events::Event;
 use rustwa_observability::names;
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::ContentKeys;
 use rustwa_tenancy::{
     PlatformAccess, PlatformTx, TenantContext, TenantTx, db_err, platform_tx, tenant_tx,
 };
@@ -387,10 +388,15 @@ impl Dispatcher {
                 if !endpoints::subscribes(&webhook.events, &event.event_type) {
                     return Ok(None);
                 }
-                rustwa_messaging::view::envelopes(&mut tx, &[event], true)
-                    .await?
-                    .pop()
-                    .ok_or(ErrorCode::NotFound)?
+                rustwa_messaging::view::envelopes(
+                    &mut tx,
+                    &mut ContentKeys::new(Some(kms)),
+                    &[event],
+                    true,
+                )
+                .await?
+                .pop()
+                .ok_or(ErrorCode::NotFound)?
             }
             None => {
                 let delivery = deliveries::get(&mut tx, attempt.webhook_id, attempt.id).await?;

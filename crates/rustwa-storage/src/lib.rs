@@ -5,6 +5,7 @@
 
 pub mod audit;
 pub mod audit_chain;
+pub mod contents;
 pub mod encryption_keys;
 pub mod setup;
 #[cfg(any(test, feature = "test-support"))]

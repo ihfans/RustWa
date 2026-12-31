@@ -32,6 +32,7 @@ use rustwa_provider::{
     Redacted, SendOutcome, SessionRef,
 };
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::is_unreadable;
 use sqlx::postgres::PgListener;
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::JoinSet;
@@ -836,6 +837,7 @@ impl Task {
                 let ids: Vec<Uuid> = in_flight.iter().map(|(id, _)| *id).collect();
                 let mut next = pin!(leases::next_message(
                     &self.shared.pool,
+                    &*self.shared.kms,
                     &self.claim,
                     bulk < MAX_SENDING_BULK,
                     (failures > 0).then_some(&ids),
@@ -923,6 +925,11 @@ impl Task {
                 permit
             }
             Ok(Ok((_, None))) => return unavailable(ProviderErrorCode::InvalidRequest),
+            Ok(Err(e)) if is_unreadable(&e) => {
+                error!(error = %e, message_id = %outgoing.id, "a media file cannot be decrypted");
+                let err = ProviderError::new(ProviderErrorCode::InvalidRequest);
+                return SendOutcome::NotSent(err.with_reason(queue::CONTENT_UNREADABLE));
+            }
             Ok(Err(e)) => {
                 warn!(error = %e, message_id = %outgoing.id, "cannot read a media file");
                 return unavailable(ProviderErrorCode::Unavailable);

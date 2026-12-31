@@ -50,7 +50,7 @@ impl Sessions {
         };
         // No files are sent here, so the directory is never used.
         let store = Store::Local("unused".into());
-        let media = MediaService::new(self.w.app.clone(), store, None, 1024);
+        let media = MediaService::new(self.w.app.clone(), store, None, 1024, None);
         let supervisor = Supervisor::new(
             self.w.app.clone(),
             self.w.kms.clone(),

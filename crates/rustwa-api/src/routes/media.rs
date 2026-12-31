@@ -232,7 +232,7 @@ pub async fn upload(
 
 async fn find(state: &AppState, ctx: &TenantContext, id: Uuid) -> Result<MediaFile, ApiError> {
     let mut tx = tenant_tx(state.pool(), ctx).await?;
-    let file = files::get(&mut tx, id).await?;
+    let file = files::get(&mut tx, &mut state.content_keys(), id).await?;
     tx.commit().await?;
     Ok(file)
 }
@@ -295,7 +295,12 @@ async fn download(
     let slot = slots.take(ctx.tenant_id(), size)?;
     let data = service(state)?.read(ctx, file).await.map_err(|e| {
         tracing::warn!(error = %e, "cannot read a media file");
-        ErrorCode::ServiceUnavailable
+        // Says that the master key is missing. Anything else is for the log.
+        if e.code() == ErrorCode::CapabilityNotSupported {
+            e
+        } else {
+            ErrorCode::ServiceUnavailable.into()
+        }
     })?;
     let data = Bytes::from(data.ok_or(ErrorCode::NotFound)?);
     let length = data.len();
@@ -398,7 +403,10 @@ pub async fn link(
         .link_key()
         .ok_or(ErrorCode::ServiceUnavailable)?;
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    if !files::get(&mut tx, id).await?.available {
+    if !files::get(&mut tx, &mut state.content_keys(), id)
+        .await?
+        .available
+    {
         return Err(ErrorCode::NotFound.into());
     }
     let shown = PrefixedId::from_uuid(IdPrefix::Media, id).to_string();

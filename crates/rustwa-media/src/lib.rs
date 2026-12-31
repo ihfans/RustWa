@@ -3,8 +3,10 @@
 //! A file goes through [`MediaService::save`], whether a person uploads it or a contact sends it:
 //! its type is read from the contents, a malware scanner looks at it when there is one, and the
 //! storage quota is checked before anything is written. The database row comes first and the
-//! object second, so an object never exists without a row that leads to it.
+//! object second, so an object never exists without a row that leads to it. The object is
+//! encrypted with a data key of the tenant.
 
+mod backfill;
 pub mod files;
 mod inspect;
 mod link;

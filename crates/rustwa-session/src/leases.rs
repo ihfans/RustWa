@@ -16,7 +16,10 @@ use rustwa_provider::{
 };
 use rustwa_storage::PgPool;
 use rustwa_storage::audit::{self, ActorType, NewAuditEntry};
-use rustwa_tenancy::{PlatformAccess, TenantContext, TenantTx, db_err, platform_tx, tenant_tx};
+use rustwa_storage::contents::{ContentKeys, PURPOSE_MESSAGES};
+use rustwa_tenancy::{
+    PlatformAccess, TenantContext, TenantTx, content_tx, db_err, platform_tx, tenant_tx,
+};
 use uuid::Uuid;
 
 use crate::accounts::{self, AccountStatus, provider_type};
@@ -188,6 +191,12 @@ pub(crate) async fn begin(
     claim: &Claim,
 ) -> Result<Option<Opening>, Error> {
     use SessionStatus as S;
+    // The first message creates the data key otherwise, while it holds the lock on the session.
+    let mut keys = ContentKeys::new(Some(kms));
+    content_tx(pool, &claim.ctx, &mut keys, PURPOSE_MESSAGES)
+        .await?
+        .commit()
+        .await?;
     let Some((mut tx, held)) = fenced(pool, claim).await? else {
         return Ok(None);
     };
@@ -276,7 +285,8 @@ pub(crate) async fn apply(
             sessions::replace_reference(&mut tx, kms, id, Some(secret)).await?;
         }
         Change::Received(message, media) => {
-            if queue::receive(&mut tx, id, message, *media).await? {
+            let mut keys = ContentKeys::new(Some(kms));
+            if queue::receive(&mut tx, &mut keys, id, message, *media).await? {
                 metrics::counter!(names::MESSAGES_RECEIVED_TOTAL).increment(1);
             } else if let Some(Ok(copy)) = media {
                 // The message came a second time, and its file was stored again.
@@ -309,6 +319,7 @@ pub(crate) async fn apply(
 /// lost.
 pub(crate) async fn next_message(
     pool: &PgPool,
+    kms: &dyn KeyManagementProvider,
     claim: &Claim,
     allow_bulk: bool,
     release: Option<&[Uuid]>,
@@ -323,7 +334,13 @@ pub(crate) async fn next_message(
     if let Some(in_flight) = release {
         queue::release(&mut tx, claim.session_id, in_flight).await?;
     }
-    let next = queue::next(&mut tx, claim.session_id, allow_bulk).await?;
+    let next = queue::next(
+        &mut tx,
+        &mut ContentKeys::new(Some(kms)),
+        claim.session_id,
+        allow_bulk,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Some(next))
 }

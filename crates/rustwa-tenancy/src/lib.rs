@@ -22,7 +22,9 @@ pub mod users;
 
 pub use context::{ApiKeyAccess, PlatformActor, TenantAccess, TenantContext, TenantStatus};
 pub use permission::{Permission, PlatformRole, TenantRole, tenant_permissions};
-pub use scope::{PlatformAccess, PlatformTx, TenantTx, UserTx, platform_tx, tenant_tx, user_tx};
+pub use scope::{
+    PlatformAccess, PlatformTx, TenantTx, UserTx, content_tx, platform_tx, tenant_tx, user_tx,
+};
 
 use rustwa_core::Error;
 use rustwa_storage::StorageError;

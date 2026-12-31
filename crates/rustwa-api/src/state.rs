@@ -13,6 +13,7 @@ use rustwa_events::{EventHub, HubLimits};
 use rustwa_media::MediaService;
 use rustwa_provider::ProviderRegistry;
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::ContentKeys;
 use tokio::sync::Mutex;
 
 use crate::rate_limit::RateLimits;
@@ -128,6 +129,11 @@ impl AppState {
     }
 
     /// `None` when the instance has no master key.
+    /// Data keys for the message contents that one request reads or writes.
+    pub fn content_keys(&self) -> ContentKeys<'_> {
+        ContentKeys::new(self.kms())
+    }
+
     pub fn kms(&self) -> Option<&dyn KeyManagementProvider> {
         self.inner.kms.as_deref()
     }

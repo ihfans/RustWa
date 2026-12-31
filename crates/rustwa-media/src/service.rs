@@ -1,12 +1,14 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustwa_core::{Error, ErrorCode, new_uuid};
-use rustwa_crypto::MacKey;
+use rustwa_crypto::{CIPHERTEXT_OVERHEAD, KeyManagementProvider, MacKey};
 use rustwa_provider::{MediaKind, Redacted};
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::{self, ContentKeys, PURPOSE_MEDIA};
 use rustwa_tenancy::quota::{self, Quota};
-use rustwa_tenancy::{PlatformAccess, TenantContext, db_err, platform_tx, tenant_tx};
+use rustwa_tenancy::{PlatformAccess, TenantContext, content_tx, db_err, platform_tx, tenant_tx};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::time::sleep;
@@ -14,16 +16,16 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::files::{MediaFile, Origin};
+use crate::files::{FILE_NAME, MediaFile, OBJECT, Origin};
 use crate::inspect::{self, Refusal};
-use crate::store::{Key, Store};
+use crate::store::{Format, Key, Store};
 use crate::{LinkKey, Scanner, files};
 
 const HOUSEKEEPING_INTERVAL: Duration = Duration::from_secs(60);
 /// Rows handled per round.
-const BATCH: i64 = 200;
-/// Objects in a row that cannot be deleted before a round ends.
-const MAX_FAILURES: u32 = 3;
+pub(crate) const BATCH: i64 = 200;
+/// Objects in a row that cannot be deleted or encrypted before a round ends.
+pub(crate) const MAX_FAILURES: u32 = 3;
 
 /// A file on its way in.
 #[derive(Debug, Clone)]
@@ -102,22 +104,57 @@ fn out_of_service(what: &str, err: &Error) -> Rejected {
     Rejected::Unavailable(ErrorCode::ServiceUnavailable.into())
 }
 
+/// Encrypting or decrypting a large file takes long enough to hold up other tasks.
+pub(crate) async fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(Error::internal)?
+}
+
+/// Whoever encrypts an old file holds this until its row says so. `false` when somebody else does.
+pub(crate) async fn try_encryption_lock(
+    conn: &mut sqlx::PgConnection,
+    media_id: Uuid,
+) -> Result<bool, Error> {
+    sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('rustwa:media_encryption:' || $1, 0))",
+    )
+    .bind(media_id.to_string())
+    .fetch_one(conn)
+    .await
+    .map_err(db_err)
+}
+
 pub struct MediaService {
-    pool: PgPool,
-    store: Store,
+    pub(crate) pool: PgPool,
+    pub(crate) store: Store,
+    kms: Option<Arc<dyn KeyManagementProvider>>,
     scanner: Option<Scanner>,
     max_bytes: usize,
     link_key: Option<LinkKey>,
+    /// Where encrypting the old files of a tenant goes on after it had to stop.
+    pub(crate) resume: Mutex<HashMap<Uuid, Uuid>>,
 }
 
 impl MediaService {
-    pub fn new(pool: PgPool, store: Store, scanner: Option<Scanner>, max_bytes: usize) -> Self {
+    /// Files are always encrypted. Without `kms` none can be stored or read.
+    pub fn new(
+        pool: PgPool,
+        store: Store,
+        scanner: Option<Scanner>,
+        max_bytes: usize,
+        kms: Option<Arc<dyn KeyManagementProvider>>,
+    ) -> Self {
         Self {
             pool,
             store,
+            kms,
             scanner,
             max_bytes,
             link_key: None,
+            resume: Mutex::default(),
         }
     }
 
@@ -130,6 +167,14 @@ impl MediaService {
 
     pub fn link_key(&self) -> Option<&LinkKey> {
         self.link_key.as_ref()
+    }
+
+    pub(crate) fn keys(&self) -> ContentKeys<'_> {
+        ContentKeys::new(self.kms.as_deref())
+    }
+
+    pub(crate) fn has_master_key(&self) -> bool {
+        self.kms.is_some()
     }
 
     /// Largest file that is accepted.
@@ -182,14 +227,31 @@ impl MediaService {
         let key = Key {
             tenant_id: ctx.tenant_id(),
             media_id: new_uuid(),
+            encrypted: true,
         };
+        let mut keys = self.keys();
+        let mut tx = content_tx(&self.pool, ctx, &mut keys, PURPOSE_MEDIA).await?;
+        let (tenant_id, id) = (key.tenant_id, key.media_id);
+        let name = match name {
+            Some(name) => Some(
+                keys.seal(&mut tx, tenant_id, &FILE_NAME, id, name.as_bytes())
+                    .await?,
+            ),
+            None => None,
+        };
+        let data_key = keys.active(&mut tx, tenant_id, PURPOSE_MEDIA).await?;
+        tx.commit().await?;
+        let sealed: Arc<[u8]> = off_thread(move || {
+            contents::seal_with(&data_key, tenant_id, &OBJECT, id, &data).map(Into::into)
+        })
+        .await?;
         let side = |f: fn((u32, u32)) -> u32| found.size.and_then(|s| i32::try_from(f(s)).ok());
         let mut tx = tenant_tx(&self.pool, ctx).await?;
         quota::enforce_amount(&mut tx, ctx, Quota::MaxMediaBytes, size).await?;
         sqlx::query(
             "INSERT INTO media_files (id, tenant_id, origin, kind, mime_type, size_bytes, width,
-                                      height, file_name, sha256)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                                      height, encrypted_file_name, sha256, object_format)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(key.media_id)
         .bind(key.tenant_id)
@@ -200,17 +262,20 @@ impl MediaService {
         .bind(side(|s| s.0))
         .bind(side(|s| s.1))
         .bind(name)
-        .bind(Sha256::digest(&data).as_slice())
+        .bind(Sha256::digest(&sealed).as_slice())
+        .bind(Format::Encrypted.as_str())
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
         tx.commit().await?;
 
-        let stored = self.store.put(key, data).await;
+        let stored = self.store.put(key, sealed).await;
         let status = if stored.is_ok() { "READY" } else { "DELETING" };
         let mut tx = tenant_tx(&self.pool, ctx).await?;
         let updated = sqlx::query(
-            "UPDATE media_files SET status = $3, updated_at = now()
+            "UPDATE media_files
+             SET status = $3, updated_at = now(),
+                 encrypted_file_name = CASE WHEN $3 = 'READY' THEN encrypted_file_name END
              WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING'",
         )
         .bind(key.tenant_id)
@@ -226,7 +291,7 @@ impl MediaService {
         if updated.rows_affected() != 1 {
             return Err(Error::internal("media file vanished while it was written").into());
         }
-        let file = files::get(&mut tx, key.media_id).await?;
+        let file = files::get(&mut tx, &mut keys, key.media_id).await?;
         tx.commit().await?;
         Ok(file)
     }
@@ -240,18 +305,40 @@ impl MediaService {
         if !file.available {
             return Ok(None);
         }
-        let key = Key {
-            tenant_id: ctx.tenant_id(),
-            media_id: file.id,
-        };
+        if file.stored.format != Format::Plain && !self.has_master_key() {
+            return Err(contents::missing_master_key());
+        }
         let size = usize::try_from(file.size_bytes).map_err(Error::internal)?;
-        let Some(data) = self.store.get(key, size).await? else {
+        let tenant_id = ctx.tenant_id();
+        let key = |encrypted| Key {
+            tenant_id,
+            media_id: file.id,
+            encrypted,
+        };
+        if file.stored.format == Format::Plain
+            && let Some(data) = self.store.get(key(false), size).await?
+        {
+            if Sha256::digest(&data).as_slice() != file.stored.sha256 {
+                return Err(contents::damaged(&OBJECT, file.id));
+            }
+            return Ok(Some(data));
+        }
+        // A plain file that is not there was encrypted since `file` was read.
+        let limit = size + CIPHERTEXT_OVERHEAD;
+        let Some(sealed) = self.store.get(key(true), limit).await? else {
             return Ok(None);
         };
-        if Sha256::digest(&data).as_slice() != file.sha256 {
-            return Err(Error::internal("stored media file is damaged"));
-        }
-        Ok(Some(data))
+        let mut tx = tenant_tx(&self.pool, ctx).await?;
+        let data_key = self
+            .keys()
+            .key_for(&mut tx, &OBJECT, file.id, &sealed)
+            .await?;
+        tx.commit().await?;
+        let id = file.id;
+        let mut data =
+            off_thread(move || contents::open_with(&data_key, tenant_id, &OBJECT, id, &sealed))
+                .await?;
+        Ok(Some(std::mem::take(&mut *data)))
     }
 
     /// Remove files that nobody uses, until `shutdown`. Several workers may do this.
@@ -269,12 +356,42 @@ impl MediaService {
         }
     }
 
+    async fn not_being_encrypted(&self, media_id: Uuid) -> Result<bool, Error> {
+        let mut tx = platform_tx(&self.pool, PlatformAccess::MediaHousekeeping).await?;
+        let free = try_encryption_lock(&mut tx, media_id).await?;
+        tx.commit().await?;
+        Ok(free)
+    }
+
+    async fn delete_objects(
+        &self,
+        tenant_id: Uuid,
+        media_id: Uuid,
+        format: Format,
+    ) -> Result<(), Error> {
+        // Unless it says that only one object exists, both may.
+        let both: &[bool] = match format {
+            Format::Encrypted => &[true],
+            Format::Plain | Format::Replaced => &[false, true],
+        };
+        for &encrypted in both {
+            let key = Key {
+                tenant_id,
+                media_id,
+                encrypted,
+            };
+            self.store.delete(key).await?;
+        }
+        Ok(())
+    }
+
     /// One round of housekeeping. Returns how many objects were removed.
     pub async fn tidy(&self) -> Result<usize, Error> {
         let mut tx = platform_tx(&self.pool, PlatformAccess::MediaHousekeeping).await?;
         // Writing takes seconds. After an hour nobody is doing it any more.
         sqlx::query(
-            "UPDATE media_files SET status = 'DELETING', file_name = NULL, updated_at = now()
+            "UPDATE media_files SET status = 'DELETING', file_name = NULL,
+                                    encrypted_file_name = NULL, updated_at = now()
              WHERE status = 'PENDING' AND created_at < now() - interval '1 hour'",
         )
         .execute(&mut *tx)
@@ -295,6 +412,7 @@ impl MediaService {
                 "UPDATE media_files f
                  SET status = CASE WHEN u.used THEN 'READY' ELSE 'DELETING' END,
                      file_name = CASE WHEN u.used THEN file_name END,
+                     encrypted_file_name = CASE WHEN u.used THEN encrypted_file_name END,
                      kept_at = CASE WHEN u.used THEN now() END, updated_at = now()
                  FROM (SELECT i.id, EXISTS (SELECT 1 FROM messages m
                                             WHERE m.tenant_id = i.tenant_id AND m.media_id = i.id)
@@ -310,8 +428,8 @@ impl MediaService {
         tx.commit().await?;
 
         let mut tx = platform_tx(&self.pool, PlatformAccess::MediaHousekeeping).await?;
-        let gone: Vec<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT tenant_id, id FROM media_files WHERE status = 'DELETING'
+        let gone: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT tenant_id, id, object_format FROM media_files WHERE status = 'DELETING'
              ORDER BY updated_at LIMIT $1",
         )
         .bind(BATCH)
@@ -323,15 +441,15 @@ impl MediaService {
         let mut failed = Vec::new();
         let mut failure = None;
         let mut in_a_row = 0;
-        for (tenant_id, media_id) in gone {
-            match self
-                .store
-                .delete(Key {
-                    tenant_id,
-                    media_id,
-                })
-                .await
-            {
+        for (tenant_id, media_id, format) in gone {
+            let format = Format::parse(&format)?;
+            // A worker that is encrypting the file would write an object that nobody knows. It
+            // starts with no file that is being deleted, so seeing the lock free once is enough.
+            if format != Format::Encrypted && !self.not_being_encrypted(media_id).await? {
+                failed.push(media_id);
+                continue;
+            }
+            match self.delete_objects(tenant_id, media_id, format).await {
                 Ok(()) => {
                     in_a_row = 0;
                     removed.push(media_id);

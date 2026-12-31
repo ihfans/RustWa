@@ -22,6 +22,7 @@ rustwa-storage.workspace = true
 rustwa-tenancy.workspace = true
 rustwa-jobs.workspace = true
 rustwa-media.workspace = true
+rustwa-messaging.workspace = true
 rustwa-provider.workspace = true
 rustwa-session.workspace = true
 rustwa-events.workspace = true

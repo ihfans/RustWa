@@ -14,6 +14,7 @@ use rustwa_provider::{Provider, ProviderRegistry, ProviderType, StaticSwitch};
 use rustwa_session::sessions::{self, NewSession, Session, SessionStatus as S};
 use rustwa_session::{Supervisor, SupervisorConfig, accounts};
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::ContentKeys;
 use rustwa_storage::test_support::TestDb;
 use rustwa_tenancy::{PlatformAccess, TenantAccess, TenantContext, platform_tx, tenant_tx};
 use tokio::task::JoinHandle;
@@ -28,7 +29,7 @@ pub struct World {
     pub sandbox: Arc<SandboxProvider>,
     pub switch: Arc<StaticSwitch>,
     pub media: Arc<MediaService>,
-    _files: tempfile::TempDir,
+    pub files: tempfile::TempDir,
 }
 
 pub struct Running {
@@ -62,6 +63,36 @@ pub fn config(worker: &str) -> SupervisorConfig {
     config
 }
 
+/// A tenant with an owner.
+pub async fn tenant(db: &TestDb, app: &PgPool, name: &str) -> TenantContext {
+    let (tenant, user) = (new_uuid(), new_uuid());
+    for sql in [
+        "INSERT INTO tenants (id, plan_id, name, slug)
+         SELECT $1, id, $3, $3 FROM plans WHERE is_default AND $2::uuid IS NOT NULL",
+        "INSERT INTO users (id, email, name, password_hash)
+         SELECT $2, $3 || '@example.com', $3, '$argon2id$x' WHERE $1::uuid IS NOT NULL",
+        "INSERT INTO tenant_memberships (id, tenant_id, user_id, role)
+         SELECT gen_random_uuid(), $1, $2, 'owner' WHERE $3::text IS NOT NULL",
+    ] {
+        sqlx::query(sql)
+            .bind(tenant)
+            .bind(user)
+            .bind(name)
+            .execute(db.pool())
+            .await
+            .unwrap();
+    }
+    let mut tx = platform_tx(app, PlatformAccess::SessionResolution)
+        .await
+        .unwrap();
+    TenantAccess::for_member(&mut tx, user, tenant)
+        .await
+        .unwrap()
+        .unwrap()
+        .context()
+        .clone()
+}
+
 impl World {
     pub async fn new() -> Self {
         Self::with_slow_answer(Duration::from_millis(600)).await
@@ -71,39 +102,15 @@ impl World {
     pub async fn with_slow_answer(slow: Duration) -> Self {
         let db = TestDb::new().await;
         let app = db.app_pool().await;
-        let (tenant, user) = (new_uuid(), new_uuid());
-        for sql in [
-            "INSERT INTO tenants (id, plan_id, name, slug)
-             SELECT $1, id, 'a', 'a' FROM plans WHERE is_default AND $2::uuid IS NOT NULL",
-            "INSERT INTO users (id, email, name, password_hash)
-             SELECT $2, 'a@example.com', 'a', '$argon2id$x' WHERE $1::uuid IS NOT NULL",
-            "INSERT INTO tenant_memberships (id, tenant_id, user_id, role)
-             VALUES (gen_random_uuid(), $1, $2, 'owner')",
-        ] {
-            sqlx::query(sql)
-                .bind(tenant)
-                .bind(user)
-                .execute(db.pool())
-                .await
-                .unwrap();
-        }
-        let mut tx = platform_tx(&app, PlatformAccess::SessionResolution)
-            .await
-            .unwrap();
-        let ctx = TenantAccess::for_member(&mut tx, user, tenant)
-            .await
-            .unwrap()
-            .unwrap()
-            .context()
-            .clone();
-        drop(tx);
+        let ctx = tenant(&db, &app, "a").await;
         let files = tempfile::tempdir().unwrap();
         let store = Store::Local(files.path().to_owned());
         let encoded = base64::engine::general_purpose::STANDARD.encode([7; 32]);
+        let kms = Arc::new(FileKms::new(
+            &MasterKey::from_base64(encoded.as_bytes()).unwrap(),
+        ));
         Self {
-            kms: Arc::new(FileKms::new(
-                &MasterKey::from_base64(encoded.as_bytes()).unwrap(),
-            )),
+            kms: kms.clone(),
             sandbox: Arc::new(SandboxProvider::new(SandboxConfig {
                 pairing: PairingScript::Manual,
                 connect_delay: Duration::from_millis(10),
@@ -114,12 +121,22 @@ impl World {
                 ..SandboxConfig::default()
             })),
             switch: Arc::default(),
-            media: Arc::new(MediaService::new(app.clone(), store, None, 1024 * 1024)),
-            _files: files,
+            media: Arc::new(MediaService::new(
+                app.clone(),
+                store,
+                None,
+                1024 * 1024,
+                Some(kms),
+            )),
+            files,
             db,
             app,
             ctx,
         }
+    }
+
+    pub fn keys(&self) -> ContentKeys<'_> {
+        ContentKeys::new(Some(&*self.kms))
     }
 
     pub fn start_with(&self, config: SupervisorConfig, provider: Arc<dyn Provider>) -> Running {

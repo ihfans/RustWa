@@ -115,6 +115,28 @@ impl TenantContext {
         Ok(tenant_id.map(Self::trusted))
     }
 
+    /// Tenants with contents from before contents were encrypted, for the worker that encrypts
+    /// them.
+    pub async fn for_plaintext_contents(tx: &mut PlatformTx) -> Result<Vec<Self>, Error> {
+        let tenants: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT t.id FROM tenants t
+             WHERE EXISTS (SELECT 1 FROM messages x WHERE x.tenant_id = t.id
+                             AND (x.payload IS NOT NULL OR x.sender_name IS NOT NULL))
+                OR EXISTS (SELECT 1 FROM conversations x WHERE x.tenant_id = t.id
+                             AND x.display_name IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM idempotency_keys x WHERE x.tenant_id = t.id
+                             AND (x.request_hash IS NOT NULL OR x.response IS NOT NULL))
+                OR EXISTS (SELECT 1 FROM media_files x WHERE x.tenant_id = t.id
+                             AND x.status = 'READY'
+                             AND (x.file_name IS NOT NULL OR x.object_format <> 'ENCRYPTED'))
+             ORDER BY t.id",
+        )
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        Ok(tenants.into_iter().map(Self::trusted).collect())
+    }
+
     /// Tenants and sessions with messages that expired in the queue, for the worker that ends
     /// them. At most `limit`.
     pub async fn for_expired_messages(

@@ -468,3 +468,46 @@ async fn an_open_stream_does_not_count_as_activity() {
     stream.ends().await;
     f.cleanup().await;
 }
+
+/// One message that cannot be decrypted must not end the stream, or make a page fail.
+#[tokio::test]
+async fn unreadable_contents_are_marked_and_stop_nothing() {
+    let f = Fixture::ready().await;
+    let t = f.tenant("alpha").await;
+    f.member(t, "owner@example.com", "owner").await;
+    let mut owner = f.login("owner@example.com").await;
+    let mut stream = Stream::open(&f, &owner, "/v1/events", None).await;
+    let start = stream.frame().await.unwrap().id.unwrap();
+    let uri = format!("/v1/sessions/{}", session(&mut owner, "Shop").await);
+    owner.post(&format!("{uri}/connect"), json!({})).await.ok();
+    for body in ["one", "two"] {
+        let text = json!({"to": "+6281234567890", "content": {"type": "text", "body": body}});
+        owner.post(&format!("{uri}/messages"), text).await.ok();
+    }
+    sqlx::query(
+        "UPDATE messages SET encrypted_payload = decode(repeat('00', 80), 'hex')
+         WHERE id = (SELECT id FROM messages ORDER BY id LIMIT 1)",
+    )
+    .execute(f.sql())
+    .await
+    .unwrap();
+    let mut again = Stream::open(&f, &owner, "/v1/events", Some(&start)).await;
+    let mut found = Vec::new();
+    while found.len() < 2 {
+        let event = again.event().await;
+        if event.event.as_deref() == Some("message.queued") {
+            found.push(event.data["data"]["message"].clone());
+        }
+    }
+    let listed = owner.get("/v1/messages").await.ok();
+    for (first, second) in [(&found[0], &found[1]), (&listed[1], &listed[0])] {
+        assert_eq!(first["contents_unreadable"], true);
+        assert_eq!(first["contents_removed_at"], Value::Null);
+        assert_eq!(first["content"], json!({"type": "text"}));
+        assert_eq!(second["contents_unreadable"], false);
+        assert_eq!(second["content"]["body"], "two");
+    }
+    let chats = owner.get("/v1/conversations").await.ok();
+    assert_eq!(chats[0]["display_name_unreadable"], false);
+    f.cleanup().await;
+}

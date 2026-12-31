@@ -296,7 +296,7 @@ pub async fn run(config: Config) -> Result<()> {
     let kms = master_keys.as_ref().map(|k| k.kms.clone());
     let providers = Arc::new(provider_registry(&config));
     let link_key = master_keys.as_mut().and_then(|k| k.media_link_key.take());
-    let media = media::service(&config, pool.clone(), link_key)?;
+    let media = media::service(&config, pool.clone(), kms.clone(), link_key)?;
     let state = AppState::new(
         pool.clone(),
         config.clone(),
@@ -444,6 +444,12 @@ pub async fn run(config: Config) -> Result<()> {
         let monitor = Monitor::new(pool.clone(), MonitorConfig::new(session_config.lease));
         tokio::spawn(monitor.run(shutdown.clone()));
         if let Some(kms) = kms {
+            tokio::spawn(rustwa_messaging::backfill::run(
+                pool.clone(),
+                kms.clone(),
+                media.clone(),
+                shutdown.clone(),
+            ));
             session_config.shutdown_grace = config.shutdown_grace();
             let supervisor =
                 Supervisor::new(pool.clone(), kms, providers, media.clone(), session_config);

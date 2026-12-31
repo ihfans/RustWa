@@ -1,6 +1,7 @@
 //! Where the bytes are: a local directory, or a bucket of an S3 compatible service.
 //!
-//! Keys are made of IDs only. Nothing a person typed ever becomes part of a path.
+//! Keys are made of IDs only. Nothing a person typed ever becomes part of a path. The store does
+//! not encrypt: `MediaService` hands it ciphertext.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,18 +25,49 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// For a whole request with its file.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How the object of a file is stored, `media_files.object_format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    /// From before files were encrypted.
+    Plain,
+    /// Encrypted, but the plain object may still be there.
+    Replaced,
+    Encrypted,
+}
+
+impl Format {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "PLAIN",
+            Self::Replaced => "REPLACED",
+            Self::Encrypted => "ENCRYPTED",
+        }
+    }
+
+    pub(crate) fn parse(raw: &str) -> Result<Self, Error> {
+        [Self::Plain, Self::Replaced, Self::Encrypted]
+            .into_iter()
+            .find(|f| f.as_str() == raw)
+            .ok_or_else(|| Error::internal("unknown object format in database"))
+    }
+}
+
+/// The two objects have different keys, so that a file is never overwritten while it is being
+/// encrypted, and what an object holds is known without looking at it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
     pub tenant_id: Uuid,
     pub media_id: Uuid,
+    pub encrypted: bool,
 }
 
 impl Key {
     fn path(&self) -> String {
         format!(
-            "tenants/{}/media/{}",
+            "tenants/{}/media/{}{}",
             self.tenant_id.simple(),
-            self.media_id.simple()
+            self.media_id.simple(),
+            if self.encrypted { ".enc" } else { "" }
         )
     }
 }
@@ -345,6 +377,7 @@ mod tests {
         Key {
             tenant_id: new_uuid(),
             media_id: new_uuid(),
+            encrypted: true,
         }
     }
 

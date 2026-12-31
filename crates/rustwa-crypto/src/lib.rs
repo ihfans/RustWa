@@ -17,7 +17,9 @@ mod mac;
 mod root_key;
 
 pub use aad::FieldContext;
-pub use data_key::{ALG_XCHACHA20POLY1305, DataKey, Dek, FORMAT_V1, key_id_of};
+pub use data_key::{
+    ALG_XCHACHA20POLY1305, CIPHERTEXT_OVERHEAD, DataKey, Dek, FORMAT_V1, key_id_of,
+};
 pub use error::CryptoError;
 pub use kms::{FILE_PROVIDER, FileKms, KeyManagementProvider, KeyRing, KmsFuture, WrapContext};
 pub use mac::MacKey;

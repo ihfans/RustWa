@@ -44,7 +44,14 @@ impl World {
     async fn try_enqueue(&self, session: Uuid, new: &NewMessage) -> Result<Message, Error> {
         let mut tx = tenant_tx(&self.app, &self.ctx).await.unwrap();
         sessions::lock_for_sending(&mut tx, session).await?;
-        let message = messages::enqueue(&mut tx, session, CapabilitySet::all(), new).await?;
+        let message = messages::enqueue(
+            &mut tx,
+            &mut self.keys(),
+            session,
+            CapabilitySet::all(),
+            new,
+        )
+        .await?;
         tx.commit().await.unwrap();
         Ok(message)
     }
@@ -55,16 +62,19 @@ impl World {
 
     async fn retry(&self, id: Uuid, accept_duplicate: bool) -> Result<Message, Error> {
         let mut tx = tenant_tx(&self.app, &self.ctx).await.unwrap();
-        let session = messages::get(&mut tx, id).await.unwrap().session_id;
+        let session = messages::get(&mut tx, &mut self.keys(), id)
+            .await
+            .unwrap()
+            .session_id;
         sessions::lock_for_sending(&mut tx, session).await?;
-        let message = messages::retry(&mut tx, id, accept_duplicate).await?;
+        let message = messages::retry(&mut tx, &mut self.keys(), id, accept_duplicate).await?;
         tx.commit().await.unwrap();
         Ok(message)
     }
 
     async fn message(&self, id: Uuid) -> Message {
         let mut tx = tenant_tx(&self.app, &self.ctx).await.unwrap();
-        messages::get(&mut tx, id).await.unwrap()
+        messages::get(&mut tx, &mut self.keys(), id).await.unwrap()
     }
 
     #[track_caller]
@@ -107,7 +117,9 @@ impl World {
             ..Filter::default()
         };
         let mut tx = tenant_tx(&self.app, &self.ctx).await.unwrap();
-        let page = messages::list(&mut tx, &filter, 100, None).await.unwrap();
+        let page = messages::list(&mut tx, &mut self.keys(), &filter, 100, None)
+            .await
+            .unwrap();
         page.items
     }
 }
@@ -420,7 +432,7 @@ async fn received_messages_are_stored_with_their_conversation() {
         ["message.received"]
     );
     let mut tx = tenant_tx(&w.app, &w.ctx).await.unwrap();
-    let chat = conversations::get(&mut tx, reply.conversation_id)
+    let chat = conversations::get(&mut tx, &mut w.keys(), reply.conversation_id)
         .await
         .unwrap();
     assert_eq!(chat.last_message_id, reply.id);
@@ -462,18 +474,18 @@ async fn duplicates_are_dropped_only_for_the_same_sender() {
     let mut tx = tenant_tx(&w.app, &w.ctx).await.unwrap();
     let (a, b) = (person(1), person(2));
     assert!(
-        queue::receive(&mut tx, session, &message(&a, hi()), None)
+        queue::receive(&mut tx, &mut w.keys(), session, &message(&a, hi()), None)
             .await
             .unwrap()
     );
     assert!(
-        !queue::receive(&mut tx, session, &message(&a, hi()), None)
+        !queue::receive(&mut tx, &mut w.keys(), session, &message(&a, hi()), None)
             .await
             .unwrap()
     );
     // Somebody else in the group cannot suppress a message by using its ID.
     assert!(
-        queue::receive(&mut tx, session, &message(&b, hi()), None)
+        queue::receive(&mut tx, &mut w.keys(), session, &message(&b, hi()), None)
             .await
             .unwrap()
     );
@@ -488,7 +500,7 @@ async fn duplicates_are_dropped_only_for_the_same_sender() {
     )
     .in_group("group-1".into());
     assert!(
-        queue::receive(&mut tx, session, &reaction, None)
+        queue::receive(&mut tx, &mut w.keys(), session, &reaction, None)
             .await
             .unwrap()
     );
@@ -508,7 +520,7 @@ async fn duplicates_are_dropped_only_for_the_same_sender() {
         "a sender cannot date a message in the future"
     );
     let mut tx = tenant_tx(&w.app, &w.ctx).await.unwrap();
-    let chats = conversations::list(&mut tx, Some(session), 10, None)
+    let chats = conversations::list(&mut tx, &mut w.keys(), Some(session), 10, None)
         .await
         .unwrap();
     assert_eq!(chats.items.len(), 1);
@@ -522,20 +534,30 @@ async fn duplicates_are_dropped_only_for_the_same_sender() {
         ..text(&a)
     };
     let all = CapabilitySet::all();
-    let queued = messages::enqueue(&mut tx, session, all, &new)
+    let queued = messages::enqueue(&mut tx, &mut w.keys(), session, all, &new)
         .await
         .unwrap();
     assert_eq!((queued.conversation_id, queued.counterpart), (chat, None));
-    let err = messages::enqueue(&mut tx, session, all.without(Capability::Groups), &new).await;
+    let err = messages::enqueue(
+        &mut tx,
+        &mut w.keys(),
+        session,
+        all.without(Capability::Groups),
+        &new,
+    )
+    .await;
     assert_eq!(err.unwrap_err().code(), ErrorCode::CapabilityNotSupported);
     // The message to answer is in another chat.
     let elsewhere = NewMessage {
         reply_to: Some(inbox[2].id),
         ..text(&a)
     };
-    let err = messages::enqueue(&mut tx, session, all, &elsewhere).await;
+    let err = messages::enqueue(&mut tx, &mut w.keys(), session, all, &elsewhere).await;
     assert_eq!(err.unwrap_err().code(), ErrorCode::ValidationError);
-    let Next::Send(out) = queue::next(&mut tx, session, true).await.unwrap() else {
+    let Next::Send(out) = queue::next(&mut tx, &mut w.keys(), session, true)
+        .await
+        .unwrap()
+    else {
         panic!("one message is due");
     };
     assert_eq!(out.message.reply_to.as_deref(), Some("same-id"));
@@ -548,11 +570,20 @@ async fn delivery_reports_never_turn_back() {
     let w = World::new().await;
     let session = w.session().await;
     let mut tx = tenant_tx(&w.app, &w.ctx).await.unwrap();
-    let id = messages::enqueue(&mut tx, session, CapabilitySet::all(), &text(&person(1)))
+    let id = messages::enqueue(
+        &mut tx,
+        &mut w.keys(),
+        session,
+        CapabilitySet::all(),
+        &text(&person(1)),
+    )
+    .await
+    .unwrap()
+    .id;
+    let Next::Send(out) = queue::next(&mut tx, &mut w.keys(), session, true)
         .await
         .unwrap()
-        .id;
-    let Next::Send(out) = queue::next(&mut tx, session, true).await.unwrap() else {
+    else {
         panic!("one message is due");
     };
     assert_eq!(out.id, id);
@@ -581,7 +612,7 @@ async fn delivery_reports_never_turn_back() {
         queue::record(&mut tx, session, id, 1, outcome, &policy)
             .await
             .unwrap();
-        let message = messages::get(&mut tx, id).await.unwrap();
+        let message = messages::get(&mut tx, &mut w.keys(), id).await.unwrap();
         assert_eq!(message.status, M::Accepted);
     }
     for (status, expected) in [
@@ -597,17 +628,25 @@ async fn delivery_reports_never_turn_back() {
                 .await
                 .unwrap()
         );
-        let message = messages::get(&mut tx, id).await.unwrap();
+        let message = messages::get(&mut tx, &mut w.keys(), id).await.unwrap();
         assert_eq!(message.status, expected);
         assert!(message.sent_at.is_some() && message.delivered_at.is_some());
     }
 
     // Only "read" is reported: the steps before it are implied, and each is told once.
-    let quick = messages::enqueue(&mut tx, session, CapabilitySet::all(), &text(&person(3)))
+    let quick = messages::enqueue(
+        &mut tx,
+        &mut w.keys(),
+        session,
+        CapabilitySet::all(),
+        &text(&person(3)),
+    )
+    .await
+    .unwrap()
+    .id;
+    queue::next(&mut tx, &mut w.keys(), session, true)
         .await
-        .unwrap()
-        .id;
-    queue::next(&mut tx, session, true).await.unwrap();
+        .unwrap();
     for status in [
         DeliveryStatus::Read,
         DeliveryStatus::Sent,
@@ -640,16 +679,30 @@ async fn delivery_reports_never_turn_back() {
     }
 
     // Taken, but the sender never learned about it: back into the queue.
-    let other = messages::enqueue(&mut tx, session, CapabilitySet::all(), &text(&person(2)))
+    let other = messages::enqueue(
+        &mut tx,
+        &mut w.keys(),
+        session,
+        CapabilitySet::all(),
+        &text(&person(2)),
+    )
+    .await
+    .unwrap()
+    .id;
+    queue::next(&mut tx, &mut w.keys(), session, true)
+        .await
+        .unwrap();
+    queue::release(&mut tx, session, &[other]).await.unwrap();
+    let status = messages::get(&mut tx, &mut w.keys(), other)
         .await
         .unwrap()
-        .id;
-    queue::next(&mut tx, session, true).await.unwrap();
-    queue::release(&mut tx, session, &[other]).await.unwrap();
-    let status = messages::get(&mut tx, other).await.unwrap().status;
+        .status;
     assert_eq!(status, M::Processing);
     queue::release(&mut tx, session, &[]).await.unwrap();
-    let status = messages::get(&mut tx, other).await.unwrap().status;
+    let status = messages::get(&mut tx, &mut w.keys(), other)
+        .await
+        .unwrap()
+        .status;
     assert_eq!(status, M::Queued);
     drop(tx);
     w.cleanup().await;
@@ -789,7 +842,13 @@ async fn a_stuck_scanner_costs_the_file_but_no_message() {
     let scanner = Scanner::new(silent.local_addr().unwrap().to_string());
     let files = tempfile::tempdir().unwrap();
     let store = Store::Local(files.path().to_owned());
-    w.media = Arc::new(MediaService::new(w.app.clone(), store, Some(scanner), 1024));
+    w.media = Arc::new(MediaService::new(
+        w.app.clone(),
+        store,
+        Some(scanner),
+        1024,
+        Some(w.kms.clone()),
+    ));
     let running = w.start("w1");
     let session = w.paired().await;
     let control = w.sandbox.control(session).unwrap();
@@ -881,5 +940,43 @@ async fn a_repeated_message_does_not_keep_a_second_file() {
     .unwrap();
     assert_eq!(files, [("READY".into(), true), ("DELETING".into(), false)]);
     assert_eq!(w.media.tidy().await.unwrap(), 1);
+    w.cleanup().await;
+}
+
+/// Waiting for the storage would not help, so the message fails at once.
+#[tokio::test]
+async fn a_message_whose_file_cannot_be_decrypted_fails() {
+    let w = World::new().await;
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let file = rustwa_media::Incoming {
+            data: Arc::<[u8]>::from(&b"some text"[..]).into(),
+            origin: rustwa_media::Origin::Upload,
+            declared_type: None,
+            file_name: None,
+            kind: None,
+        };
+        ids.push(w.media.save(&w.ctx, file).await.unwrap().id);
+    }
+    let object = |id: Uuid| {
+        let tenant = w.ctx.tenant_id().simple();
+        let name = format!("tenants/{tenant}/media/{}.enc", id.simple());
+        w.files.path().join(name)
+    };
+    std::fs::copy(object(ids[1]), object(ids[0])).unwrap();
+    let running = w.start("w1");
+    let session = w.paired().await;
+    let mut new = text(&person(1));
+    new.content = Content::Media {
+        media_id: PrefixedId::from_uuid(IdPrefix::Media, ids[0]).to_string(),
+        caption: None,
+        send_as: None,
+    };
+    let id = w.enqueue(session, &new).await;
+    let failed = w.until_message(id, M::Failed).await;
+    let reason = failed.error.unwrap().reason;
+    assert_eq!(reason.as_deref(), Some("content_unreadable"));
+    assert_eq!(w.attempts(id).await, ["NOT_SENT"]);
+    running.stop().await;
     w.cleanup().await;
 }

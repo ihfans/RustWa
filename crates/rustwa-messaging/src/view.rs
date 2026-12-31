@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rustwa_core::{Error, IdPrefix, PrefixedId};
 use rustwa_events::{Envelope, Event};
 use rustwa_media::MediaFile;
+use rustwa_storage::contents::ContentKeys;
 use rustwa_tenancy::TenantTx;
 use serde::Serialize;
 use serde_json::Value;
@@ -37,6 +38,10 @@ pub struct Message {
     /// that this version cannot represent.
     #[schema(value_type = Object)]
     pub content: Value,
+    /// `true` when something of the contents, `sender_name` or the name of the file is stored but
+    /// cannot be decrypted, for example because its key was destroyed. What is missing is `null`,
+    /// and `content` has only its `type` when that is it. Reading the message again does not help.
+    pub contents_unreadable: bool,
     /// The file of a media message.
     pub media: Option<Media>,
     /// Message being answered.
@@ -82,6 +87,8 @@ pub struct Media {
     pub height: Option<i32>,
     /// Untrusted when the file was received.
     pub file_name: Option<String>,
+    /// `true` when the file has a name that cannot be decrypted.
+    pub file_name_unreadable: bool,
     /// `false` once the file was deleted.
     pub available: bool,
     #[serde(with = "time::serde::rfc3339")]
@@ -98,6 +105,7 @@ impl From<MediaFile> for Media {
             width: f.width,
             height: f.height,
             file_name: f.file_name.map(|n| n.into_inner()),
+            file_name_unreadable: f.name_unreadable,
             available: f.available,
             created_at: f.created_at,
         }
@@ -127,6 +135,7 @@ impl From<messages::Message> for Message {
             from,
             sender_name: m.sender_name.map(|n| n.into_inner()),
             content: m.content.into_inner(),
+            contents_unreadable: m.contents_unreadable,
             media: m.media.map(Into::into),
             reply_to: m.reply_to.map(|id| display_id(IdPrefix::Message, id)),
             status: m.status.as_str().to_owned(),
@@ -152,6 +161,7 @@ impl From<messages::Message> for Message {
 /// `contents` only when the receiver may read messages.
 pub async fn envelopes(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     events: &[Event],
     contents: bool,
 ) -> Result<Vec<Envelope>, Error> {
@@ -159,7 +169,7 @@ pub async fn envelopes(
     let mut found = HashMap::new();
     if contents {
         let ids: Vec<Uuid> = events.iter().filter_map(message_id).collect();
-        for message in messages::get_many(tx, &ids).await? {
+        for message in messages::get_many(tx, keys, &ids).await? {
             let id = message.id;
             let view = serde_json::to_value(Message::from(message)).map_err(Error::internal)?;
             found.insert(id, view);

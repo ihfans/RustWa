@@ -40,7 +40,16 @@ impl TestDb {
     /// # Panics
     /// Panic bila database test tidak bisa dihubungi (pesan menyebutkan env yang perlu diatur).
     pub async fn new() -> Self {
-        Self::try_new().await.unwrap_or_else(|e| {
+        Self::migrated_to(i64::MAX).await
+    }
+
+    /// Like [`Self::new`], but without the migrations after `version`. Run `MIGRATOR` for those
+    /// once there is data that they have to deal with.
+    ///
+    /// # Panics
+    /// When the test database cannot be reached.
+    pub async fn migrated_to(version: i64) -> Self {
+        Self::try_new(version).await.unwrap_or_else(|e| {
             panic!(
                 "cannot prepare test database ({e}). Set RUSTWA_TEST_DATABASE_URL \
                  (default {DEFAULT_TEST_DATABASE_URL}) to a reachable PostgreSQL database."
@@ -48,7 +57,7 @@ impl TestDb {
         })
     }
 
-    async fn try_new() -> Result<Self, sqlx::Error> {
+    async fn try_new(version: i64) -> Result<Self, sqlx::Error> {
         let base = parse_url(&test_database_url()).map_err(|e| match e {
             crate::StorageError::Database(e) => e,
             crate::StorageError::Migrate(e) => sqlx::Error::Migrate(Box::new(e)),
@@ -76,7 +85,7 @@ impl TestDb {
             crate::StorageError::Migrate(e) => sqlx::Error::Migrate(Box::new(e)),
         })?;
         MIGRATOR
-            .run(&pool)
+            .run_to(version, &pool)
             .await
             .map_err(|e| sqlx::Error::Migrate(Box::new(e)))?;
         Ok(Self { pool, schema, base })

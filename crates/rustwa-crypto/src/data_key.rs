@@ -18,6 +18,8 @@ const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
 /// versi (1) || algoritma (1) || key_id (16)
 const HEADER_LEN: usize = 18;
+/// How many bytes a ciphertext is longer than its plaintext.
+pub const CIPHERTEXT_OVERHEAD: usize = HEADER_LEN + NONCE_LEN + TAG_LEN;
 
 /// Data encryption key mentah (256-bit). Dihapus dari memori saat di-drop.
 #[derive(Clone)]
@@ -83,7 +85,7 @@ impl DataKey {
         if context.tenant_id != self.tenant_id {
             return Err(CryptoError::ScopeMismatch);
         }
-        let mut out = Vec::with_capacity(HEADER_LEN + NONCE_LEN + plaintext.len() + TAG_LEN);
+        let mut out = Vec::with_capacity(plaintext.len() + CIPHERTEXT_OVERHEAD);
         out.push(FORMAT_V1);
         out.push(ALG_XCHACHA20POLY1305);
         out.extend_from_slice(self.id.as_bytes());
@@ -130,7 +132,7 @@ pub fn key_id_of(ciphertext: &[u8]) -> Result<Uuid, CryptoError> {
         }
         _ => {}
     }
-    if ciphertext.len() < HEADER_LEN + NONCE_LEN + TAG_LEN {
+    if ciphertext.len() < CIPHERTEXT_OVERHEAD {
         return Err(CryptoError::Malformed);
     }
     Uuid::from_slice(&ciphertext[2..HEADER_LEN]).map_err(|_| CryptoError::Malformed)

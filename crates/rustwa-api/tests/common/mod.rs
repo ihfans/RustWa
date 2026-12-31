@@ -103,8 +103,14 @@ impl Fixture {
         let pool = db.app_pool().await;
         let files = tempfile::tempdir().unwrap();
         let store = Store::Local(files.path().to_owned());
-        let media = MediaService::new(pool.clone(), store, None, config.media_max_bytes)
-            .with_link_key(master_key().media_link_key());
+        let media = MediaService::new(
+            pool.clone(),
+            store,
+            None,
+            config.media_max_bytes,
+            Some(kms()),
+        )
+        .with_link_key(master_key().media_link_key());
         let media = Arc::new(media);
         let state = AppState::new(
             pool,

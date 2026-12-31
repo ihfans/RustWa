@@ -3077,6 +3077,7 @@ name = "rustwa-messaging"
 version = "0.1.0"
 dependencies = [
  "rustwa-core",
+ "rustwa-crypto",
  "rustwa-events",
  "rustwa-jobs",
  "rustwa-media",
@@ -3088,6 +3089,8 @@ dependencies = [
  "sha2",
  "sqlx",
  "time",
+ "tokio",
+ "tokio-util",
  "tracing",
  "utoipa",
  "uuid",
@@ -3154,6 +3157,7 @@ dependencies = [
  "rustwa-events",
  "rustwa-jobs",
  "rustwa-media",
+ "rustwa-messaging",
  "rustwa-notifications",
  "rustwa-observability",
  "rustwa-provider",

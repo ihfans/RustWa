@@ -39,6 +39,9 @@ pub struct Conversation {
     pub phone_number: Option<String>,
     /// Name the person chose. Untrusted.
     pub display_name: Option<String>,
+    /// `true` when there is a name that cannot be decrypted, for example because its key was
+    /// destroyed.
+    pub display_name_unreadable: bool,
     pub last_message_id: String,
     #[serde(with = "time::serde::rfc3339")]
     pub last_message_at: OffsetDateTime,
@@ -54,6 +57,7 @@ impl From<conversations::Conversation> for Conversation {
             kind: c.kind.as_str().to_owned(),
             phone_number: c.phone_number.map(|p| p.as_str().to_owned()),
             display_name: c.display_name.map(|n| n.into_inner()),
+            display_name_unreadable: c.name_unreadable,
             last_message_id: display_id(IdPrefix::Message, c.last_message_id),
             last_message_at: c.last_message_at,
             created_at: c.created_at,
@@ -89,8 +93,10 @@ pub async fn list(
         .session_id
         .map(|id| parse_id(IdPrefix::Session, &id))
         .transpose()?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    let page = conversations::list(&mut tx, session_id, paging.limit, paging.cursor).await?;
+    let page =
+        conversations::list(&mut tx, &mut keys, session_id, paging.limit, paging.cursor).await?;
     tx.commit().await?;
     Ok(paged(page, Conversation::from))
 }
@@ -110,8 +116,9 @@ pub async fn get(
     Path(id): Path<String>,
 ) -> Result<ApiResponse<Conversation>, ApiError> {
     let id = parse_id(IdPrefix::Conversation, &id)?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    let conversation = conversations::get(&mut tx, id).await?;
+    let conversation = conversations::get(&mut tx, &mut keys, id).await?;
     tx.commit().await?;
     Ok(ApiResponse::ok(conversation.into()))
 }
@@ -136,13 +143,14 @@ pub async fn messages(
     paging: Paging,
 ) -> Result<ApiResponse<Vec<Message>>, ApiError> {
     let id = parse_id(IdPrefix::Conversation, &id)?;
+    let mut keys = state.content_keys();
     let mut tx = tenant_tx(state.pool(), &auth.ctx).await?;
-    conversations::get(&mut tx, id).await?;
+    conversations::get(&mut tx, &mut keys, id).await?;
     let filter = messages::Filter {
         conversation_id: Some(id),
         ..messages::Filter::default()
     };
-    let page = messages::list(&mut tx, &filter, paging.limit, paging.cursor).await?;
+    let page = messages::list(&mut tx, &mut keys, &filter, paging.limit, paging.cursor).await?;
     tx.commit().await?;
     Ok(paged(page, Message::from))
 }

@@ -16,14 +16,16 @@ use rustwa_provider::{
     PhoneNumber, ProviderError, ProviderErrorCode, SendOutcome,
 };
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::{ContentKeys, is_unreadable};
 use rustwa_tenancy::{PlatformAccess, TenantContext, TenantTx, db_err, platform_tx, tenant_tx};
 use serde_json::{Value, json};
+use tracing::error;
 use uuid::Uuid;
 
 use crate::content::{Content, References, outbound};
 use crate::conversations::{self, Kind};
 use crate::messages::{MessageStatus, Priority, external_id};
-use crate::{Fault, emit};
+use crate::{Fault, PAYLOAD, SENDER_NAME, emit, open_json};
 
 /// Rows changed per query by the functions that end many messages at once.
 const BATCH: i64 = 500;
@@ -69,14 +71,20 @@ pub enum Next {
 
 /// Take the next message. It is `PROCESSING` until [`record`] stores the outcome. `allow_bulk`
 /// is `false` when bulk messages already use their share of the sender.
-pub async fn next(tx: &mut TenantTx, session_id: Uuid, allow_bulk: bool) -> Result<Next, Error> {
+pub async fn next(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    session_id: Uuid,
+    allow_bulk: bool,
+) -> Result<Next, Error> {
     #[derive(sqlx::FromRow)]
     struct Row {
         id: Uuid,
         conversation_id: Uuid,
         kind: String,
         address: String,
-        payload: Value,
+        payload: Option<Value>,
+        encrypted_payload: Option<Vec<u8>>,
         media_id: Option<Uuid>,
         reply_to_message_id: Option<Uuid>,
         priority: i16,
@@ -102,7 +110,7 @@ pub async fn next(tx: &mut TenantTx, session_id: Uuid, allow_bulk: bool) -> Resu
                          AND p.conversation_id = q.conversation_id)
                  ORDER BY q.priority, q.id LIMIT 1)
              RETURNING m.id, m.conversation_id, c.kind, c.address, m.payload,
-                       m.media_id, m.reply_to_message_id, m.priority, m.attempt_count AS attempt",
+                       m.encrypted_payload, m.media_id, m.reply_to_message_id, m.priority, m.attempt_count AS attempt",
         )
         .bind(tenant_id)
         .bind(session_id)
@@ -141,16 +149,24 @@ pub async fn next(tx: &mut TenantTx, session_id: Uuid, allow_bulk: bool) -> Resu
 
         let kind = Kind::parse(&row.kind)?;
         let mut references = References::default();
-        // Written by `enqueue`. If this version cannot read it, only this message fails.
-        let mut content = serde_json::from_value::<Content>(row.payload).map_err(|_| {
-            ProviderError::new(ProviderErrorCode::InvalidRequest).with_reason("content_invalid")
-        });
+        // Written by `enqueue`. If it cannot be read, only this message fails.
+        let bad =
+            |reason| ProviderError::new(ProviderErrorCode::InvalidRequest).with_reason(reason);
+        let (sealed, plain) = (row.encrypted_payload, row.payload);
+        let mut content = match open_json(tx, keys, &PAYLOAD, row.id, sealed, plain).await {
+            Ok(payload) => serde_json::from_value::<Content>(payload.unwrap_or_default())
+                .map_err(|_| bad("content_invalid")),
+            Err(e) if is_unreadable(&e) => {
+                error!(error = %e, message_id = %row.id, "a queued message cannot be decrypted");
+                Err(bad(CONTENT_UNREADABLE))
+            }
+            Err(e) => return Err(e),
+        };
         if let Some(target) = row.reply_to_message_id {
             references.reply_to = external_id(tx, session_id, kind, &row.address, target).await?;
             if references.reply_to.is_none() {
                 // It is being sent again itself.
-                content = Err(ProviderError::new(ProviderErrorCode::InvalidRequest)
-                    .with_reason("reply_to_invalid"));
+                content = Err(bad("reply_to_invalid"));
             }
         }
         if let Ok(content) = &content
@@ -160,7 +176,11 @@ pub async fn next(tx: &mut TenantTx, session_id: Uuid, allow_bulk: bool) -> Resu
                 external_id(tx, session_id, kind, &row.address, target).await?;
         }
         if let Some(media_id) = row.media_id {
-            references.media = rustwa_media::files::attach(tx, media_id).await?;
+            let file = rustwa_media::files::attach(tx, keys, media_id).await?;
+            if file.as_ref().is_some_and(|f| f.name_unreadable) {
+                content = Err(bad(CONTENT_UNREADABLE));
+            }
+            references.media = file;
         }
         let media = references.media.clone();
         let message = content.and_then(|c| outbound(row.id, kind, &row.address, c, references));
@@ -609,6 +629,9 @@ pub async fn apply_update(
 /// Reason of a send that did not happen because the file of the message could not be read. With
 /// [`ProviderErrorCode::Unavailable`] the message waits, without using up its retries.
 pub const MEDIA_UNAVAILABLE: &str = "media_unavailable";
+/// Reason of a message that failed because its contents or its file cannot be decrypted. Trying
+/// again does not help.
+pub const CONTENT_UNREADABLE: &str = "content_unreadable";
 
 /// What became of the file of a received message: its ID, or why it was not stored.
 pub type ReceivedMedia = Result<Uuid, &'static str>;
@@ -616,6 +639,7 @@ pub type ReceivedMedia = Result<Uuid, &'static str>;
 /// Store a received message. `media` belongs to media messages. Returns `false` when it was stored before.
 pub async fn receive(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     session_id: Uuid,
     message: &InboundMessage,
     media: Option<ReceivedMedia>,
@@ -684,9 +708,19 @@ pub async fn receive(
         ),
     };
     let sender_name = message.sender_name.as_ref().map(|n| n.as_str());
+    let payload = serde_json::to_vec(&payload).map_err(Error::internal)?;
+    let payload = keys.seal(tx, tenant_id, &PAYLOAD, id, &payload).await?;
+    let sealed_name = match sender_name {
+        Some(name) => Some(
+            keys.seal(tx, tenant_id, &SENDER_NAME, id, name.as_bytes())
+                .await?,
+        ),
+        None => None,
+    };
     let done = sqlx::query(
         "INSERT INTO messages (id, tenant_id, session_id, conversation_id, direction, message_type,
-                               payload, sender, sender_name, external_message_id, status, sent_at,
+                               encrypted_payload, sender, encrypted_sender_name,
+                               external_message_id, status, sent_at,
                                media_id)
          VALUES ($1, $2, $3, $4, 'inbound', $5, $6, $7, $8, $9, 'RECEIVED',
                  LEAST($10, clock_timestamp()), $11)
@@ -700,7 +734,7 @@ pub async fn receive(
     .bind(message_type)
     .bind(payload)
     .bind(PhoneNumber::as_str(&message.sender))
-    .bind(sender_name)
+    .bind(sealed_name)
     .bind(&message.external_id)
     .bind(message.at)
     .bind(media.and_then(Result::ok))
@@ -711,7 +745,7 @@ pub async fn receive(
         return Ok(false);
     }
     let display_name = sender_name.filter(|_| kind == Kind::Person);
-    conversations::touch(tx, conversation_id, id, display_name).await?;
+    conversations::touch(tx, keys, conversation_id, id, display_name).await?;
     emit(tx, session_id, event, id, conversation_id, None).await?;
     Ok(true)
 }

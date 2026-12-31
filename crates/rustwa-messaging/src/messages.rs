@@ -4,14 +4,15 @@ use rustwa_core::{Error, ErrorCode, new_uuid};
 use rustwa_events::EventType;
 use rustwa_media::MediaFile;
 use rustwa_provider::{CapabilitySet, PhoneNumber, ProviderError, Redacted};
+use rustwa_storage::contents::{self, ContentKeys};
 use rustwa_tenancy::{Page, TenantTx, db_err};
-use serde_json::Value;
+use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::content::{Content, References, has_nul, outbound};
 use crate::conversations::{self, Kind};
-use crate::{NOTIFY_CHANNEL, conflict, emit, invalid};
+use crate::{NOTIFY_CHANNEL, PAYLOAD, SENDER_NAME, conflict, emit, invalid, open_json, open_text};
 
 /// How long a message may wait in the queue unless the sender says otherwise.
 pub const DEFAULT_TTL_SECONDS: u32 = 24 * 3600;
@@ -138,6 +139,9 @@ pub struct Message {
     pub sender_name: Option<Redacted<String>>,
     /// Object with a `type`. See [`Content`]; inbound messages have a few more types.
     pub content: Redacted<Value>,
+    /// Something of the contents, the name of the sender or of the file is stored but cannot be
+    /// decrypted. It is missing here, and only the `type` of the content is left when that is it.
+    pub contents_unreadable: bool,
     /// The file of a media message, also when it was deleted since.
     pub media: Option<MediaFile>,
     pub reply_to: Option<Uuid>,
@@ -163,7 +167,10 @@ struct Row {
     direction: String,
     counterpart: Option<String>,
     sender_name: Option<String>,
-    payload: Value,
+    encrypted_sender_name: Option<Vec<u8>>,
+    payload: Option<Value>,
+    encrypted_payload: Option<Vec<u8>>,
+    message_type: String,
     media_id: Option<Uuid>,
     reply_to_message_id: Option<Uuid>,
     status: String,
@@ -182,27 +189,50 @@ struct Row {
 
 const SELECT: &str = "SELECT m.id, m.session_id, m.conversation_id, m.direction,
         COALESCE(m.sender, CASE WHEN c.kind = 'person' THEN c.address END) AS counterpart,
-        m.sender_name, m.payload, m.media_id, m.reply_to_message_id, m.status, m.error_code, m.error_reason,
-        m.priority, m.attempt_count,
+        m.sender_name, m.encrypted_sender_name, m.payload, m.encrypted_payload, m.message_type, m.media_id,
+        m.reply_to_message_id, m.status, m.error_code, m.error_reason, m.priority, m.attempt_count,
         CASE WHEN m.status = 'QUEUED' THEN m.next_attempt_at END AS next_attempt_at,
         m.expires_at, m.created_at, m.updated_at, m.sent_at, m.delivered_at, m.read_at
     FROM messages m
     JOIN conversations c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id";
 
 /// Messages from rows, together with their files.
-async fn load(tx: &mut TenantTx, rows: Vec<Row>) -> Result<Vec<Message>, Error> {
+async fn load(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    rows: Vec<Row>,
+) -> Result<Vec<Message>, Error> {
     let ids: Vec<Uuid> = rows.iter().filter_map(|r| r.media_id).collect();
-    let files = rustwa_media::files::get_many(tx, &ids).await?;
-    rows.into_iter()
-        .map(|row| {
-            let media = files.iter().find(|f| Some(f.id) == row.media_id).cloned();
-            Message::from_row(row, media)
-        })
-        .collect()
+    let files = rustwa_media::files::get_many(tx, keys, &ids).await?;
+    let mut messages = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let (sealed, plain) = (row.encrypted_sender_name.take(), row.sender_name.take());
+        let name = open_text(tx, keys, &SENDER_NAME, row.id, sealed, plain).await;
+        let (name, mut unreadable) = contents::readable(name)?;
+        row.sender_name = name;
+        let (sealed, plain) = (row.encrypted_payload.take(), row.payload.take());
+        let payload = open_json(tx, keys, &PAYLOAD, row.id, sealed, plain).await;
+        let (payload, bad) = contents::readable(payload)?;
+        unreadable |= bad;
+        let content = match payload {
+            Some(content) => content,
+            None if bad => json!({ "type": row.message_type }),
+            None => return Err(Error::internal("message without contents in database")),
+        };
+        let media = files.iter().find(|f| Some(f.id) == row.media_id).cloned();
+        unreadable |= media.as_ref().is_some_and(|f| f.name_unreadable);
+        messages.push(Message::from_row(row, content, unreadable, media)?);
+    }
+    Ok(messages)
 }
 
 impl Message {
-    fn from_row(row: Row, media: Option<MediaFile>) -> Result<Self, Error> {
+    fn from_row(
+        row: Row,
+        content: Value,
+        contents_unreadable: bool,
+        media: Option<MediaFile>,
+    ) -> Result<Self, Error> {
         Ok(Self {
             media,
             id: row.id,
@@ -212,7 +242,8 @@ impl Message {
                 .ok_or_else(|| Error::internal("unknown message direction in database"))?,
             counterpart: row.counterpart.map(|p| p.parse()).transpose()?,
             sender_name: row.sender_name.map(Redacted::new),
-            content: row.payload.into(),
+            content: content.into(),
+            contents_unreadable,
             reply_to: row.reply_to_message_id,
             status: MessageStatus::parse(&row.status)?,
             error: row.error_code.map(|code| MessageError {
@@ -232,7 +263,11 @@ impl Message {
     }
 }
 
-pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Message, Error> {
+pub async fn get(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    id: Uuid,
+) -> Result<Message, Error> {
     let tenant_id = tx.tenant_id();
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT} WHERE m.tenant_id = $1 AND m.id = $2"
@@ -243,12 +278,16 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Message, Error> {
     .await
     .map_err(db_err)?;
     let row = row.ok_or(ErrorCode::NotFound)?;
-    let message = load(tx, vec![row]).await?.pop();
+    let message = load(tx, keys, vec![row]).await?.pop();
     Ok(message.ok_or(ErrorCode::NotFound)?)
 }
 
 /// Those of the given messages that exist, in no particular order.
-pub(crate) async fn get_many(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Message>, Error> {
+pub(crate) async fn get_many(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    ids: &[Uuid],
+) -> Result<Vec<Message>, Error> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -261,7 +300,7 @@ pub(crate) async fn get_many(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Mess
     .fetch_all(&mut **tx)
     .await
     .map_err(db_err)?;
-    load(tx, rows).await
+    load(tx, keys, rows).await
 }
 
 /// What [`list`] returns. `None` = any.
@@ -276,6 +315,7 @@ pub struct Filter {
 /// Newest first, starting after `cursor`.
 pub async fn list(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     filter: &Filter,
     limit: i64,
     cursor: Option<Uuid>,
@@ -300,7 +340,7 @@ pub async fn list(
     .fetch_all(&mut **tx)
     .await
     .map_err(db_err)?;
-    let items = load(tx, rows).await?;
+    let items = load(tx, keys, rows).await?;
     Ok(Page::from_overfetch(items, limit, |m: &Message| m.id))
 }
 
@@ -382,6 +422,7 @@ pub(crate) async fn external_id(
 /// it commits.
 pub async fn enqueue(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     session_id: Uuid,
     capabilities: CapabilitySet,
     new: &NewMessage,
@@ -409,7 +450,8 @@ pub async fn enqueue(
     }
     let media_id = new.content.media_id()?;
     if let Some(media_id) = media_id {
-        let file = rustwa_media::files::attach(tx, media_id).await?;
+        let file = rustwa_media::files::attach(tx, keys, media_id).await?;
+        let file = file.filter(|f| !f.name_unreadable);
         references.media = Some(file.ok_or_else(|| invalid("media_id"))?);
     }
     let id = new_uuid();
@@ -421,9 +463,11 @@ pub async fn enqueue(
 
     let conversation_id = conversations::find_or_create(tx, session_id, kind, &address, id).await?;
     let tenant_id = tx.tenant_id();
+    let payload = serde_json::to_vec(&payload).map_err(Error::internal)?;
+    let payload = keys.seal(tx, tenant_id, &PAYLOAD, id, &payload).await?;
     sqlx::query(
         "INSERT INTO messages (id, tenant_id, session_id, conversation_id, direction, message_type,
-                               payload, reply_to_message_id, status, priority, next_attempt_at,
+                               encrypted_payload, reply_to_message_id, status, priority, next_attempt_at,
                                ttl_seconds, expires_at, media_id)
          VALUES ($1, $2, $3, $4, 'outbound', $5, $6, $7, 'QUEUED', $8, now(), $9,
                  now() + make_interval(secs => $9), $10)",
@@ -441,16 +485,21 @@ pub async fn enqueue(
     .execute(&mut **tx)
     .await
     .map_err(db_err)?;
-    conversations::touch(tx, conversation_id, id, None).await?;
+    conversations::touch(tx, keys, conversation_id, id, None).await?;
     let event = EventType::MessageQueued;
     emit(tx, session_id, event, id, conversation_id, None).await?;
     notify(tx, session_id).await?;
-    get(tx, id).await
+    get(tx, keys, id).await
 }
 
 /// Queue a message again that failed. One with an unknown result may have arrived, so repeating it
 /// needs `accept_duplicate`. The caller has locked the session.
-pub async fn retry(tx: &mut TenantTx, id: Uuid, accept_duplicate: bool) -> Result<Message, Error> {
+pub async fn retry(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    id: Uuid,
+    accept_duplicate: bool,
+) -> Result<Message, Error> {
     let tenant_id = tx.tenant_id();
     let (status, media_id): (String, Option<Uuid>) = sqlx::query_as(
         "SELECT status, media_id FROM messages WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
@@ -468,7 +517,9 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid, accept_duplicate: bool) -> Resul
         _ => return Err(conflict("not_retryable")),
     }
     if let Some(media_id) = media_id
-        && rustwa_media::files::attach(tx, media_id).await?.is_none()
+        && rustwa_media::files::attach(tx, keys, media_id)
+            .await?
+            .is_none()
     {
         return Err(conflict("media_deleted"));
     }
@@ -485,7 +536,10 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid, accept_duplicate: bool) -> Resul
     .execute(&mut **tx)
     .await
     .map_err(db_err)?;
-    let message = get(tx, id).await?;
+    let message = get(tx, keys, id).await?;
+    if message.contents_unreadable {
+        return Err(conflict("contents_unreadable"));
+    }
     let (session_id, event) = (message.session_id, EventType::MessageQueued);
     emit(tx, session_id, event, id, message.conversation_id, None).await?;
     notify(tx, session_id).await?;

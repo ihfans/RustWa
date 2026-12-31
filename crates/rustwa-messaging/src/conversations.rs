@@ -2,9 +2,12 @@
 
 use rustwa_core::{Error, ErrorCode, new_uuid};
 use rustwa_provider::{PhoneNumber, Redacted};
+use rustwa_storage::contents::{self, ContentKeys};
 use rustwa_tenancy::{Page, TenantTx, db_err};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::{DISPLAY_NAME, open_text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -38,6 +41,8 @@ pub struct Conversation {
     pub phone_number: Option<PhoneNumber>,
     /// Name the person chose. Untrusted text.
     pub display_name: Option<Redacted<String>>,
+    /// There is a name, but it cannot be decrypted.
+    pub name_unreadable: bool,
     pub last_message_id: Uuid,
     pub last_message_at: OffsetDateTime,
     pub created_at: OffsetDateTime,
@@ -50,20 +55,27 @@ struct Row {
     kind: String,
     address: String,
     display_name: Option<String>,
+    encrypted_display_name: Option<Vec<u8>>,
     last_message_id: Uuid,
     last_message_at: OffsetDateTime,
     created_at: OffsetDateTime,
 }
 
-const COLUMNS: &str = "id, session_id, kind, address, display_name, last_message_id,
-    last_message_at, created_at";
+const COLUMNS: &str = "id, session_id, kind, address, display_name, encrypted_display_name,
+    last_message_id, last_message_at, created_at";
 
-impl TryFrom<Row> for Conversation {
-    type Error = Error;
-
-    fn try_from(row: Row) -> Result<Self, Error> {
+impl Row {
+    async fn open(
+        self,
+        tx: &mut TenantTx,
+        keys: &mut ContentKeys<'_>,
+    ) -> Result<Conversation, Error> {
+        let row = self;
+        let (sealed, plain) = (row.encrypted_display_name, row.display_name);
+        let name = open_text(tx, keys, &DISPLAY_NAME, row.id, sealed, plain).await;
+        let (display_name, name_unreadable) = contents::readable(name)?;
         let kind = Kind::parse(&row.kind)?;
-        Ok(Self {
+        Ok(Conversation {
             id: row.id,
             session_id: row.session_id,
             kind,
@@ -71,7 +83,8 @@ impl TryFrom<Row> for Conversation {
                 Kind::Person => Some(row.address.parse()?),
                 Kind::Group => None,
             },
-            display_name: row.display_name.map(Redacted::new),
+            display_name: display_name.map(Redacted::new),
+            name_unreadable,
             last_message_id: row.last_message_id,
             last_message_at: row.last_message_at,
             created_at: row.created_at,
@@ -79,7 +92,11 @@ impl TryFrom<Row> for Conversation {
     }
 }
 
-pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Conversation, Error> {
+pub async fn get(
+    tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
+    id: Uuid,
+) -> Result<Conversation, Error> {
     let tenant_id = tx.tenant_id();
     let row: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM conversations WHERE tenant_id = $1 AND id = $2"
@@ -89,13 +106,14 @@ pub async fn get(tx: &mut TenantTx, id: Uuid) -> Result<Conversation, Error> {
     .fetch_optional(&mut **tx)
     .await
     .map_err(db_err)?;
-    row.ok_or(ErrorCode::NotFound)?.try_into()
+    row.ok_or(ErrorCode::NotFound)?.open(tx, keys).await
 }
 
 /// Most recently active first. The cursor is the last message of the last conversation, so a
 /// conversation that becomes active meanwhile moves to the first page.
 pub async fn list(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     session_id: Option<Uuid>,
     limit: i64,
     cursor: Option<Uuid>,
@@ -114,10 +132,10 @@ pub async fn list(
     .fetch_all(&mut **tx)
     .await
     .map_err(db_err)?;
-    let items = rows
-        .into_iter()
-        .map(Conversation::try_from)
-        .collect::<Result<_, _>>()?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(row.open(tx, keys).await?);
+    }
     Ok(Page::from_overfetch(items, limit, |c: &Conversation| {
         c.last_message_id
     }))
@@ -177,15 +195,24 @@ pub(crate) async fn find_or_create(
 /// Note a new message, and the name of the person if one is given.
 pub(crate) async fn touch(
     tx: &mut TenantTx,
+    keys: &mut ContentKeys<'_>,
     id: Uuid,
     message_id: Uuid,
     display_name: Option<&str>,
 ) -> Result<(), Error> {
     let tenant_id = tx.tenant_id();
+    let display_name = match display_name {
+        Some(name) => Some(
+            keys.seal(tx, tenant_id, &DISPLAY_NAME, id, name.as_bytes())
+                .await?,
+        ),
+        None => None,
+    };
     sqlx::query(
         "UPDATE conversations
          SET last_message_id = GREATEST(last_message_id, $3), last_message_at = now(),
-             display_name = COALESCE($4, display_name), updated_at = now()
+             encrypted_display_name = COALESCE($4, encrypted_display_name),
+             display_name = CASE WHEN $4 IS NULL THEN display_name END, updated_at = now()
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant_id)

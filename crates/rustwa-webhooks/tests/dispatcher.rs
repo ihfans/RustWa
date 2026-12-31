@@ -11,6 +11,7 @@ use rustwa_core::{IdPrefix, PrefixedId, new_uuid};
 use rustwa_crypto::{FileKms, KeyManagementProvider, MasterKey};
 use rustwa_events::{EventType, insert_for_tenant};
 use rustwa_storage::PgPool;
+use rustwa_storage::contents::{ContentField, ContentKeys, PURPOSE_MESSAGES};
 use rustwa_storage::test_support::TestDb;
 use rustwa_tenancy::{
     PlatformAccess, TenantAccess, TenantContext, TenantTx, platform_tx, tenant_tx,
@@ -349,14 +350,39 @@ async fn message_events_contain_the_message() {
         "INSERT INTO conversations (id, tenant_id, session_id, kind, address, last_message_id,
                                     last_message_at)
          SELECT $2, $1, $2, 'person', '+628123456789', $2, now()",
-        "INSERT INTO messages (id, tenant_id, session_id, conversation_id, direction,
-                               message_type, payload, status, sender, external_message_id)
-         SELECT $2, $1, $2, $2, 'inbound', 'text', '{\"type\": \"text\", \"text\": \"halo\"}',
-                'RECEIVED', '+628123456789', 'x'",
     ] {
         let query = sqlx::query(sql).bind(w.ctx.tenant_id()).bind(message);
         query.execute(w.db.pool()).await.unwrap();
     }
+    let field = ContentField {
+        purpose: PURPOSE_MESSAGES,
+        table: "messages",
+        column: "encrypted_payload",
+    };
+    let mut tx = w.tx().await;
+    let sealed = ContentKeys::new(Some(&*w.kms))
+        .seal(
+            &mut tx,
+            w.ctx.tenant_id(),
+            &field,
+            message,
+            br#"{"type": "text", "text": "halo"}"#,
+        )
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO messages (id, tenant_id, session_id, conversation_id, direction,
+                               message_type, encrypted_payload, status, sender,
+                               external_message_id)
+         SELECT $2, $1, $2, $2, 'inbound', 'text', $3, 'RECEIVED', '+628123456789', 'x'",
+    )
+    .bind(w.ctx.tenant_id())
+    .bind(message)
+    .bind(sealed)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let message_id = PrefixedId::from_uuid(IdPrefix::Message, message).to_string();
     let mut tx = w.tx().await;
     let payload = json!({"message_id": message_id});
@@ -368,6 +394,7 @@ async fn message_events_contain_the_message() {
     let body = e.received()[0].json();
     assert_eq!(body["data"]["message"]["id"], message_id.as_str());
     assert_eq!(body["data"]["message"]["content"]["text"], "halo");
+    assert_eq!(body["data"]["message"]["contents_unreadable"], false);
 
     // The contents live in one place only.
     let copies: i64 = sqlx::query_scalar(
@@ -378,6 +405,25 @@ async fn message_events_contain_the_message() {
     .await
     .unwrap();
     assert_eq!(copies, 0);
+
+    // Contents that cannot be decrypted are delivered as such, and hold up nothing.
+    w.sql("UPDATE messages SET encrypted_payload = set_byte(encrypted_payload, 60, get_byte(encrypted_payload, 60) # 1)")
+        .await;
+    let mut tx = w.tx().await;
+    for _ in 0..2 {
+        insert_for_tenant(&mut tx, EventType::MessageReceived, &payload)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    w.dispatcher().run_once().await.unwrap();
+    let received = e.received();
+    assert_eq!(received.len(), 3);
+    for request in &received[1..] {
+        let message = &request.json()["data"]["message"];
+        assert_eq!(message["contents_unreadable"], true);
+        assert_eq!(message["content"], json!({"type": "text"}));
+    }
     w.cleanup().await;
 }
 

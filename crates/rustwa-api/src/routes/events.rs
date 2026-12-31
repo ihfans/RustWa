@@ -313,6 +313,7 @@ impl Live {
         let hub = self.state.events();
         let turn = hub.turn().await;
         let settled = hub.settled();
+        let mut keys = self.state.content_keys();
         let mut tx = tenant_tx(self.state.pool(), &self.auth.ctx).await?;
         let page = self.reader.read(&mut tx, hub, settled).await?;
         let (events, positions): (Vec<Event>, Vec<i64>) = page
@@ -321,7 +322,7 @@ impl Live {
             .filter(|p| contents || !p.event.is_about_message())
             .map(|p| (p.event, p.position))
             .unzip();
-        let envelopes = view::envelopes(&mut tx, &events, contents).await?;
+        let envelopes = view::envelopes(&mut tx, &mut keys, &events, contents).await?;
         tx.commit().await?;
         drop(turn);
 

@@ -3,6 +3,7 @@
 use std::ops::{Deref, DerefMut};
 
 use rustwa_core::Error;
+use rustwa_storage::contents::ContentKeys;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -88,6 +89,24 @@ pub async fn tenant_tx(pool: &PgPool, ctx: &TenantContext) -> Result<TenantTx, E
     })
 }
 
+/// Begin a transaction of a tenant that is going to encrypt contents. Creating a data key takes a
+/// lock that lasts until the end of the transaction, so the first key of a tenant is created in a
+/// transaction of its own, before any other lock is held.
+pub async fn content_tx(
+    pool: &PgPool,
+    ctx: &TenantContext,
+    keys: &mut ContentKeys<'_>,
+    purpose: &'static str,
+) -> Result<TenantTx, Error> {
+    let mut tx = tenant_tx(pool, ctx).await?;
+    if keys.find_active(&mut tx, ctx.tenant_id(), purpose).await? {
+        return Ok(tx);
+    }
+    keys.active(&mut tx, ctx.tenant_id(), purpose).await?;
+    tx.commit().await?;
+    tenant_tx(pool, ctx).await
+}
+
 /// Begin a transaction scoped to the rows owned by an authenticated user.
 pub async fn user_tx(pool: &PgPool, user_id: Uuid) -> Result<UserTx, Error> {
     let mut tx = pool.begin().await.map_err(db_err)?;
@@ -118,6 +137,8 @@ pub enum PlatformAccess<'a> {
     MediaLink,
     /// Removing media files that nobody uses.
     MediaHousekeeping,
+    /// Finding tenants with contents from before encryption, and encrypting those.
+    ContentEncryption,
     /// Removing events that are older than the retention period.
     EventRetention,
     /// Finding events and webhook deliveries that are due, and claiming them.
@@ -149,6 +170,7 @@ impl PlatformAccess<'_> {
             PlatformAccess::MessageHousekeeping => "message_housekeeping",
             PlatformAccess::MediaLink => "media_link",
             PlatformAccess::MediaHousekeeping => "media_housekeeping",
+            PlatformAccess::ContentEncryption => "content_encryption",
             PlatformAccess::EventRetention => "event_retention",
             PlatformAccess::WebhookDispatch => "webhook_dispatch",
             PlatformAccess::Alerts => "alerts",
