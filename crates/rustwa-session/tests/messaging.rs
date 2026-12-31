@@ -99,6 +99,19 @@ impl World {
         attempts.into_iter().map(|a| a.status).collect()
     }
 
+    /// The attempts once none is running. A delivery report can decide the status of a message
+    /// before the answer to the send ends its attempt.
+    async fn finished_attempts(&self, id: Uuid) -> Vec<String> {
+        for _ in 0..1000 {
+            let attempts = self.attempts(id).await;
+            if attempts.iter().all(|a| a != "PROCESSING") {
+                return attempts;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("an attempt never ended: {:?}", self.attempts(id).await);
+    }
+
     async fn message_events(&self, session: Uuid, id: Uuid) -> Vec<String> {
         let id = PrefixedId::from_uuid(IdPrefix::Message, id).to_string();
         let mut tx = tenant_tx(&self.app, &self.ctx).await.unwrap();
@@ -208,7 +221,7 @@ async fn every_outcome_leads_to_the_right_status() {
         let message = w.until_message(*id, *status).await;
         let found = message.error.map(|e| e.code);
         assert_eq!(found.as_deref(), *code, "{number}");
-        assert_eq!(w.attempts(*id).await, *attempts, "{number}");
+        assert_eq!(w.finished_attempts(*id).await, *attempts, "{number}");
     }
     let unknown = ids[5];
     assert_eq!(
