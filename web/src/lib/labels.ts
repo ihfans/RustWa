@@ -9,6 +9,10 @@ function known(t: TFunction, group: string, value: string): string {
 export const roleLabel = (t: TFunction, role: string) => known(t, "roles", role);
 export const statusLabel = (t: TFunction, status: string) => known(t, "statuses", status);
 export const platformRoleLabel = (t: TFunction, role: string) => known(t, "platformRoles", role);
+export const approvalStatusLabel = (t: TFunction, status: string) =>
+  known(t, "approvals.statuses", status);
+export const approvalActionLabel = (t: TFunction, action: string) =>
+  known(t, "approvals.actions", action);
 export const auditProblemLabel = (t: TFunction, kind: string) =>
   known(t, "adminAudit.problems", kind);
 /** A quota this version does not know yet still reads as words: `max_sessions` is "max sessions". */

@@ -70,7 +70,8 @@
       "switches": "Sakelar provider",
       "systemHealth": "Kesehatan Sistem",
       "security": "Keamanan",
-      "audit": "Audit"
+      "audit": "Audit",
+      "approvals": "Persetujuan"
     },
     "notServedTitle": "Konsol admin tidak tersedia di alamat ini",
     "notServedDescription": "Konsol admin mungkin dibuka lewat alamat lain. Tanyakan alamatnya kepada pengelola server ini."
@@ -186,7 +187,13 @@
     "alreadyPaired": "Sesi ini sudah tertaut ke ponsel. Lepas tautannya dulu.",
     "webhookDisabled": "Aktifkan webhook ini dulu.",
     "deliveryPending": "Pengiriman ini sudah menunggu untuk dikirim.",
-    "notSubscribed": "Webhook ini tidak lagi berlangganan event tersebut."
+    "notSubscribed": "Webhook ini tidak lagi berlangganan event tersebut.",
+    "accessAlreadyRequested": "Anda sudah memiliki permintaan yang masih terbuka.",
+    "accessAlreadyGranted": "Hak sementara sudah aktif. Minta lagi setelah berakhir.",
+    "accessNotNeeded": "Orang ini sudah memiliki hak tersebut secara permanen.",
+    "accessAlreadyEnded": "Hak ini sudah berakhir.",
+    "requesterNotAllowed": "Peminta tidak lagi berhak meminta hal ini.",
+    "approvalOutdated": "Permintaan ini tidak cocok lagi dengan versi sekarang. Tolak, lalu buat yang baru."
   },
   "notFound": {
     "title": "Halaman tidak ditemukan",
@@ -1086,5 +1093,62 @@
     "disableDescription": "Saluran ini tidak menerima notifikasi sampai diaktifkan lagi.",
     "delete": "Hapus",
     "deleteDescription": "Saluran ini tidak lagi menerima notifikasi. Tindakan ini tidak dapat dibatalkan."
+  },
+  "approvals": {
+    "description": "Tindakan yang membutuhkan orang kedua, dan hak admin sementara.",
+    "statusFilter": "Permintaan",
+    "allStatuses": "Semua",
+    "accessDescription": "Hak admin platform paling lama 4 jam. Orang lain, yaitu pemilik platform, harus menyetujuinya.",
+    "requestAccess": "Minta hak admin",
+    "requestDescription": "Pemilik platform memutuskan dalam 24 jam. Waktunya dihitung sejak disetujui.",
+    "duration": "Berapa lama",
+    "minutes": "{{value}} menit",
+    "send": "Kirim permintaan",
+    "requested": "Permintaan Anda sudah dikirim.",
+    "ownGrant": "Anda memiliki hak admin platform sementara",
+    "endsAt": "Berakhir dengan sendirinya:",
+    "endNow": "Akhiri sekarang",
+    "endOwnTitle": "Akhiri hak sementara Anda",
+    "revoke": "Cabut",
+    "revokeNamed": "Cabut hak {{name}}",
+    "revokeDescription": "Hak langsung berakhir di semua sesi.",
+    "activeTitle": "Sedang aktif",
+    "noGrants": "Saat ini tidak ada yang memiliki hak sementara.",
+    "accessRequests": "Permintaan hak admin",
+    "noAccessRequests": "Tidak ada permintaan hak admin di sini.",
+    "actionsTitle": "Tindakan",
+    "noActions": "Tidak ada tindakan di sini.",
+    "what": "Permintaan",
+    "who": "Diminta oleh",
+    "why": "Alasan",
+    "expires": "Terbuka sampai",
+    "ends": "Berakhir",
+    "grantedBy": "Disetujui oleh",
+    "decidedBy": "Diputuskan oleh {{name}}",
+    "approve": "Setujui",
+    "approveNamed": "Setujui permintaan {{name}}",
+    "approveDescription": "Persis yang ditampilkan di sini langsung dijalankan.",
+    "reject": "Tolak",
+    "rejectNamed": "Tolak permintaan {{name}}",
+    "rejectDescription": "Tidak ada yang dijalankan. Peminta melihat alasan Anda.",
+    "withdraw": "Tarik",
+    "withdrawNamed": "Tarik permintaan Anda",
+    "withdrawDescription": "Tidak ada lagi yang bisa menyetujuinya.",
+    "optionalNote": "Catatan (opsional)",
+    "waitingForOther": "Menunggu orang lain",
+    "statuses": {
+      "pending": "Terbuka",
+      "approved": "Disetujui",
+      "rejected": "Ditolak",
+      "cancelled": "Ditarik",
+      "expired": "Kedaluwarsa"
+    },
+    "actions": {
+      "platform": {
+        "access": {
+          "elevate": "Hak admin sementara"
+        }
+      }
+    }
   }
 }

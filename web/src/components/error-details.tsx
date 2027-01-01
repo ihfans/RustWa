@@ -23,6 +23,13 @@ export function errorMessage(error: unknown, t: TFunction): string {
       if (reason === "not_subscribed") return t("errors.notSubscribed");
       if (reason === "session_in_use") return t("errors.sessionInUse");
       if (reason === "already_paired") return t("errors.alreadyPaired");
+      if (reason === "already_requested") return t("errors.accessAlreadyRequested");
+      if (reason === "already_elevated") return t("errors.accessAlreadyGranted");
+      if (reason === "already_has_role") return t("errors.accessNotNeeded");
+      if (reason === "already_ended") return t("errors.accessAlreadyEnded");
+      if (reason === "requester_not_allowed") return t("errors.requesterNotAllowed");
+      if (reason === "payload_outdated" || reason === "unknown_action")
+        return t("errors.approvalOutdated");
       if (reason === "own_address_not_included") return t("errors.ownAddressNotIncluded");
     }
     // Backend messages are already localised via Accept-Language.

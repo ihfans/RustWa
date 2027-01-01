@@ -152,6 +152,10 @@ fn seed_sql(table: &str) -> &'static str {
             "INSERT INTO feature_flags (id, key, scope, tenant_id, value)
              SELECT $3, 'provider.sandbox', 'tenant', $1, 'false' WHERE $2::uuid IS NOT NULL"
         }
+        "approvals" => {
+            "INSERT INTO approvals (id, tenant_id, action, payload, reason, requested_by, expires_at)
+             VALUES ($3, $1, 'test', '{}', 'x', $2, now() + interval '1 hour')"
+        }
         "session_incidents" => {
             "INSERT INTO session_incidents (session_id, tenant_id, down_since)
              SELECT $3, $1, now() WHERE $2::uuid IS NOT NULL"
@@ -317,6 +321,7 @@ async fn without_context_nothing_is_visible() {
         "tenants",
         "users",
         "platform_memberships",
+        "access_grants",
         "resellers",
         "user_session_rotated_tokens",
     ];

@@ -30,6 +30,7 @@ use crate::{audit_cmd, build_info, mail, media};
 
 /// Interval pengecekan token setup kedaluwarsa (diterbitkan ulang bila perlu).
 const SETUP_TOKEN_REFRESH: Duration = Duration::from_secs(60);
+const APPROVAL_EXPIRY_INTERVAL: Duration = Duration::from_secs(300);
 
 async fn connect(config: &Config) -> Result<PgPool> {
     let url = config.require_database_url()?;
@@ -147,6 +148,22 @@ async fn wait_for_signal() {
     tokio::select! {
         () = ctrl_c => {}
         () = terminate => {}
+    }
+}
+
+/// Close requests for approval that nobody decided about in time, until `shutdown`.
+async fn expire_approvals(pool: PgPool, shutdown: CancellationToken) {
+    let mut interval = tokio::time::interval(APPROVAL_EXPIRY_INTERVAL);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => break,
+            _ = interval.tick() => match rustwa_tenancy::approvals::expire_due(&pool).await {
+                Ok(0) => {}
+                Ok(closed) => info!(closed, "requests for approval expired"),
+                Err(e) => warn!(error = %e, "cannot close expired requests for approval"),
+            },
+        }
     }
 }
 
@@ -461,6 +478,7 @@ pub async fn run(config: Config) -> Result<()> {
             });
         }
         tokio::spawn(media.housekeeping(shutdown.clone()));
+        tokio::spawn(expire_approvals(pool.clone(), shutdown.clone()));
         tokio::spawn(rustwa_messaging::retention::run(
             pool.clone(),
             shutdown.clone(),

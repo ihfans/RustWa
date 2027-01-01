@@ -41,14 +41,15 @@ Opsi 1.
 | `msg_` | message | `att_` | message attempt |
 | `evt_` | event | `whk_` | webhook |
 | `med_` | media file | `nch_` | notification channel |
-| `ntf_` | notification | | |
+| `ntf_` | notification | `arq_` | permintaan hak platform sementara |
 | `whd_` | webhook delivery | `job_` | job |
 | `aud_` | audit log | `con_` | contact |
 | `cid_` | contact identity | `tag_` | tag |
 | `seg_` | segment | `imp_` | contact import |
 | `tpl_` | template | `cmp_` | campaign |
 | `rcp_` | campaign recipient | `sch_` | schedule |
-| `req_` | request ID (bukan record DB) | `apr_` | approval |
+| `req_` | request ID (bukan record DB) | `apr_` | approval (sudah ada) |
+| `agr_` | hak platform sementara | | |
 | `psk_` | passkey (sudah ada) | `inv_` | undangan anggota (sudah ada) |
 
 - Token rahasia memakai format lain yang tidak boleh tertukar dengan ID: API key `rwk_live_…`/`rwk_test_…`, tautan undangan dan reset password `rwlink_…`.

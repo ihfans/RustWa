@@ -149,6 +149,8 @@ pub enum PlatformAccess<'a> {
     WebhookDispatch,
     /// Watching sessions for incidents, delivering alerts, and removing old ones.
     Alerts,
+    /// Closing requests for approval that nobody decided about in time.
+    ApprovalExpiry,
     /// Creating the first administrator and tenant.
     Setup,
     /// A handler acting for a user whose platform role was confirmed by the database.
@@ -180,6 +182,7 @@ impl PlatformAccess<'_> {
             PlatformAccess::EventRetention => "event_retention",
             PlatformAccess::WebhookDispatch => "webhook_dispatch",
             PlatformAccess::Alerts => "alerts",
+            PlatformAccess::ApprovalExpiry => "approval_expiry",
             PlatformAccess::Setup => "setup",
             PlatformAccess::PlatformRole(_) => "platform_role",
             PlatformAccess::Maintenance => "maintenance",

@@ -18,6 +18,7 @@ pub mod state;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use rustwa_tenancy::approvals::ApprovalRegistry;
 use tower::ServiceBuilder;
 use tower_http::compression::CompressionLayer;
 
@@ -26,6 +27,12 @@ pub use error::ApiError;
 pub use response::ApiResponse;
 pub use server::serve;
 pub use state::{AppState, BuildInfo};
+
+/// Actions that need a second person. Add one with `.with(YourAction)`; what an action consists of
+/// is described in [`rustwa_tenancy::approvals`].
+pub fn approval_actions() -> ApprovalRegistry {
+    ApprovalRegistry::new()
+}
 
 /// Router lengkap (mode `api`/`all`): API `/v1` dan `/admin/v1`, OpenAPI `/docs`, `/metrics`,
 /// dashboard.

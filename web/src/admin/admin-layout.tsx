@@ -9,6 +9,7 @@ import {
   ScrollText,
   ShieldCheck,
   Smartphone,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -68,6 +69,12 @@ export function AdminLayout() {
       label: t("admin.nav.audit"),
       icon: ScrollText,
       permission: "platform.security",
+    },
+    {
+      to: "/admin/approvals",
+      label: t("admin.nav.approvals"),
+      icon: UserCheck,
+      permission: "platform.approval.request",
     },
   ];
   const items = all.filter(({ permission }) => !permission || can(permission));

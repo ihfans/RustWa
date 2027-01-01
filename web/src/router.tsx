@@ -213,6 +213,7 @@ const adminChildren = [
   adminChild("health", "AdminHealthPage"),
   adminChild("security", "AdminSecurityPage"),
   adminAuditRoute,
+  adminChild("approvals", "AdminApprovalsPage"),
 ] as const;
 
 export const routeTree = rootRoute.addChildren([

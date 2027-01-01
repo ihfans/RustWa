@@ -43,6 +43,11 @@ pub enum IdPrefix {
     NotificationChannel,
     Notification,
     Media,
+    /// Request that a second person decides about.
+    Approval,
+    /// Request for temporary platform rights.
+    AccessRequest,
+    AccessGrant,
 }
 
 impl IdPrefix {
@@ -70,6 +75,9 @@ impl IdPrefix {
         IdPrefix::NotificationChannel,
         IdPrefix::Notification,
         IdPrefix::Media,
+        IdPrefix::Approval,
+        IdPrefix::AccessRequest,
+        IdPrefix::AccessGrant,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -97,6 +105,9 @@ impl IdPrefix {
             IdPrefix::NotificationChannel => "nch",
             IdPrefix::Notification => "ntf",
             IdPrefix::Media => "med",
+            IdPrefix::Approval => "apr",
+            IdPrefix::AccessRequest => "arq",
+            IdPrefix::AccessGrant => "agr",
         }
     }
 

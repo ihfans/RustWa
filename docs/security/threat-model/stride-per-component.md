@@ -218,9 +218,12 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | --- | --- | --- | --- | --- |
 | T-ADM-1 | S | Akses panel dari internet publik | S/K | `/admin` hanya via zero-trust/IP allowlist; host/port terpisah opsional |
 | T-ADM-2 | E | Penyalahgunaan impersonation | S/T | Terbatas, berbatas waktu, alasan wajib, ditampilkan ke tenant, audit |
-| T-ADM-3 | E | Satu admin melakukan aksi destruktif (kill switch global, hapus tenant, rotasi KEK) | R/K | 4-eyes, JIT ≤4 jam, break-glass + alert. Kill switch: sesi passkey, step-up, permission `platform.killswitch`, alasan wajib, dan audit di log platform serta log tenant yang terkena (ada, teruji) |
+| T-ADM-3 | E | Satu admin melakukan aksi destruktif (kill switch global, hapus tenant, rotasi KEK) | R/K | Kill switch: sesi passkey, step-up, permission `platform.killswitch`, alasan wajib, dan audit di log platform serta log tenant yang terkena (ada, teruji). Kerangka persetujuan dua orang: peminta tidak bisa menyetujui permintaannya sendiri, satu keputusan per permintaan, keputusan dan pelaksanaan dalam satu transaksi (ada, teruji, juga ditolak database). Hak sementara `platform_admin` ≤4 jam (ada, teruji). **Sisa:** aksi destruktif, termasuk kill switch global, belum memakai kerangka persetujuan; break-glass + alert belum ada |
 | T-ADM-4 | R | Admin menghapus jejak | R/K | Hash chain per partisi + trigger append-only + `rustwa-server audit verify` (ada); checkpoint HMAC terjadwal di worker (ada); salinan di luar database lewat `audit checkpoint --output` masih tugas operator, dan hanya salinan itu yang membuktikan log ditulis ulang bersama checkpoint-nya |
 | T-ADM-5 | I | XSS tersimpan dari data tenant ke admin (privilege tinggi) | S/K | Escape, CSP ketat, Trusted Types |
+| T-ADM-6 | E | Hak sementara dipakai untuk mendapat akses lebih lama atau lebih besar | S/T | Hanya `platform_admin`, tanpa `platform.access.manage`, jadi tidak bisa memutuskan hak siapa pun; tidak bisa meminta lagi selama masih aktif; mati bila dicabut, lewat waktu, peran platform dicabut, atau akun dinonaktifkan, dan tidak hidup kembali (ada, teruji). Hak diperiksa ulang dengan kunci baris di dalam transaksi aksi |
+| T-ADM-7 | T | Penyetuju melihat hal yang berbeda dari yang dijalankan | R/T | Payload tidak bisa diubah setelah diminta, ditampilkan utuh, dan ditolak bila versi sekarang membacanya berbeda (ada, teruji) |
+| T-ADM-8 | E | Dua akun milik orang yang sama, atau dua orang yang bersekongkol, saling menyetujui | R/T | Tidak bisa dicegah secara teknis. Semua transisi masuk audit log platform; pemegang hak sementara boleh menyetujui permintaan orang lain sesuai haknya. Beri peran platform hanya ke orang yang berbeda |
 
 ## 12. AI auto-reply & MCP
 

@@ -8,6 +8,8 @@
 //!   transaction (row-level security) and exposes the tenant ID for explicit filters.
 //! - Cross-tenant access goes through [`platform_tx`] only, and names its reason.
 
+pub mod access_grants;
+pub mod approvals;
 pub mod audit_view;
 pub mod confirmations;
 mod context;

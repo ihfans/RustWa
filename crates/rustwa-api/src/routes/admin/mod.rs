@@ -1,5 +1,7 @@
 //! Platform administration.
 
+pub mod access;
+pub mod approvals;
 pub mod audit;
 pub mod quotas;
 pub mod switches;
@@ -21,6 +23,8 @@ pub fn routes(state: &AppState) -> ApiRoutes {
         .merge(switches::routes(state))
         .merge(users::routes(state))
         .merge(audit::routes(state))
+        .merge(approvals::routes(state))
+        .merge(access::routes(state))
 }
 
 /// Written reason for an action on a tenant: 1 to 500 characters on a single line.

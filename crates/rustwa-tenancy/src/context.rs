@@ -373,28 +373,74 @@ pub struct PlatformActor {
 }
 
 impl PlatformActor {
-    /// `None` when the user has no platform role.
+    /// `None` when the user has no platform role. Temporary rights count while they last, and
+    /// only for somebody who also has a role of their own.
     pub async fn load(tx: &mut PlatformTx, user_id: Uuid) -> Result<Option<Self>, Error> {
-        let roles: Vec<String> =
-            sqlx::query_scalar("SELECT role FROM platform_memberships WHERE user_id = $1")
-                .bind(user_id)
-                .fetch_all(&mut **tx)
-                .await
-                .map_err(db_err)?;
+        let roles: Vec<String> = sqlx::query_scalar(
+            "SELECT role FROM platform_memberships WHERE user_id = $1
+             UNION
+             SELECT g.role FROM access_grants g
+             WHERE g.user_id = $1 AND g.revoked_at IS NULL
+               AND g.starts_at <= clock_timestamp() AND g.expires_at > clock_timestamp()
+               AND EXISTS (SELECT 1 FROM platform_memberships m WHERE m.user_id = g.user_id)",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db_err)?;
         Ok(Self::from_rows(user_id, &roles))
+    }
+
+    /// Without temporary rights, and for an active account only. The roles and the account stay
+    /// locked until `tx` ends.
+    pub(crate) async fn load_permanent_locked(
+        tx: &mut PlatformTx,
+        user_id: Uuid,
+    ) -> Result<Option<Self>, Error> {
+        let roles: Vec<String> = sqlx::query_scalar(
+            "SELECT m.role FROM platform_memberships m JOIN users u ON u.id = m.user_id
+             WHERE m.user_id = $1 AND u.status = 'active' FOR SHARE",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        Ok(Self::from_rows(user_id, &roles))
+    }
+
+    /// Like [`load`](Self::load), for an active account only. What the answer rests on stays
+    /// locked until `tx` ends.
+    pub(crate) async fn load_locked(
+        tx: &mut PlatformTx,
+        user_id: Uuid,
+    ) -> Result<Option<Self>, Error> {
+        let Some(mut actor) = Self::load_permanent_locked(tx, user_id).await? else {
+            return Ok(None);
+        };
+        // After the lock above, so that it sees grants that ended while it waited.
+        let granted: Vec<String> = sqlx::query_scalar(
+            "SELECT role FROM access_grants
+             WHERE user_id = $1 AND revoked_at IS NULL
+               AND starts_at <= clock_timestamp() AND expires_at > clock_timestamp()
+             FOR SHARE",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(db_err)?;
+        if let Some(temporary) = Self::from_rows(user_id, &granted) {
+            actor.roles.extend(temporary.roles);
+            actor.roles.sort_unstable();
+            actor.roles.dedup();
+        }
+        Ok(Some(actor))
     }
 
     /// `FORBIDDEN` unless the user still has `permission` now: a role seen when the request was
     /// authenticated may have been taken away since. The roles stay locked until `tx` ends.
     pub async fn require(&self, tx: &mut PlatformTx, permission: Permission) -> Result<(), Error> {
-        let roles: Vec<String> = sqlx::query_scalar(
-            "SELECT role FROM platform_memberships WHERE user_id = $1 FOR SHARE",
-        )
-        .bind(self.user_id)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(db_err)?;
-        Self::from_rows(self.user_id, &roles)
+        Self::load_locked(tx, self.user_id)
+            .await?
             .filter(|a| a.permissions().contains(&permission))
             .map(drop)
             .ok_or_else(|| ErrorCode::Forbidden.into())
@@ -403,6 +449,7 @@ impl PlatformActor {
     fn from_rows(user_id: Uuid, roles: &[String]) -> Option<Self> {
         let mut roles: Vec<PlatformRole> = roles.iter().filter_map(|r| r.parse().ok()).collect();
         roles.sort_unstable();
+        roles.dedup();
         (!roles.is_empty()).then_some(Self { user_id, roles })
     }
 

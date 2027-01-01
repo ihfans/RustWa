@@ -70,7 +70,8 @@
       "switches": "Provider switches",
       "systemHealth": "System Health",
       "security": "Security",
-      "audit": "Audit"
+      "audit": "Audit",
+      "approvals": "Approvals"
     },
     "notServedTitle": "The admin console is not available at this address",
     "notServedDescription": "It may be served at a different address. Ask the person who runs this server for it."
@@ -186,7 +187,13 @@
     "alreadyPaired": "This session is already linked to a phone. Unlink it first.",
     "webhookDisabled": "Turn the webhook on first.",
     "deliveryPending": "This delivery is already waiting to be sent.",
-    "notSubscribed": "The webhook no longer subscribes to this event."
+    "notSubscribed": "The webhook no longer subscribes to this event.",
+    "accessAlreadyRequested": "You already have an open request.",
+    "accessAlreadyGranted": "Temporary rights are already active. Ask again after they have ended.",
+    "accessNotNeeded": "This person already has these rights permanently.",
+    "accessAlreadyEnded": "These rights have already ended.",
+    "requesterNotAllowed": "The requester no longer has the right to ask for this.",
+    "approvalOutdated": "This request no longer fits the current version. Reject it and make a new one."
   },
   "notFound": {
     "title": "Page not found",
@@ -1086,5 +1093,62 @@
     "disableDescription": "This channel gets no notifications until you turn it on again.",
     "delete": "Delete",
     "deleteDescription": "This channel gets no more notifications. This cannot be undone."
+  },
+  "approvals": {
+    "description": "Actions that need a second person, and temporary admin rights.",
+    "statusFilter": "Requests",
+    "allStatuses": "All",
+    "accessDescription": "Platform admin rights for at most 4 hours. Another person, a platform owner, has to approve them.",
+    "requestAccess": "Request admin rights",
+    "requestDescription": "A platform owner decides within 24 hours. The time starts with the approval.",
+    "duration": "How long",
+    "minutes": "{{value}} minutes",
+    "send": "Send request",
+    "requested": "Your request was sent.",
+    "ownGrant": "You have temporary platform admin rights",
+    "endsAt": "They end by themselves:",
+    "endNow": "End now",
+    "endOwnTitle": "End your temporary rights",
+    "revoke": "Revoke",
+    "revokeNamed": "Revoke the rights of {{name}}",
+    "revokeDescription": "They end at once, in every session.",
+    "activeTitle": "Active now",
+    "noGrants": "Nobody has temporary rights right now.",
+    "accessRequests": "Requests for admin rights",
+    "noAccessRequests": "No requests for admin rights here.",
+    "actionsTitle": "Actions",
+    "noActions": "No actions here.",
+    "what": "Request",
+    "who": "Requested by",
+    "why": "Reason",
+    "expires": "Open until",
+    "ends": "Ends",
+    "grantedBy": "Approved by",
+    "decidedBy": "Decided by {{name}}",
+    "approve": "Approve",
+    "approveNamed": "Approve the request of {{name}}",
+    "approveDescription": "Exactly what is shown here is carried out at once.",
+    "reject": "Reject",
+    "rejectNamed": "Reject the request of {{name}}",
+    "rejectDescription": "Nothing is carried out. The requester sees your reason.",
+    "withdraw": "Withdraw",
+    "withdrawNamed": "Withdraw your request",
+    "withdrawDescription": "Nobody can approve it any more.",
+    "optionalNote": "Note (optional)",
+    "waitingForOther": "Waiting for someone else",
+    "statuses": {
+      "pending": "Open",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "cancelled": "Withdrawn",
+      "expired": "Expired"
+    },
+    "actions": {
+      "platform": {
+        "access": {
+          "elevate": "Temporary admin rights"
+        }
+      }
+    }
   }
 }

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { ComingSoon } from "@/components/coming-soon";
 import { SystemStatusPanel } from "@/pages/status";
 
+export { AdminApprovalsPage } from "./admin-approvals";
 export { AdminAuditPage } from "./admin-audit";
 export { AdminTenantDetailPage } from "./admin-tenant-detail";
 export { AdminTenantsPage } from "./admin-tenants";

@@ -78,6 +78,12 @@ string_enum! {
         PlatformSecurity => "platform.security",
         PlatformKeys => "platform.keys",
         PlatformBackup => "platform.backup",
+        /// Make requests that a second person decides about, and follow or withdraw them.
+        PlatformApprovalRequest => "platform.approval.request",
+        /// Decide about requests of others. The action itself needs its own permission too.
+        PlatformApprovalDecide => "platform.approval.decide",
+        /// Decide about temporary rights, and end them. Only for owners.
+        PlatformAccessManage => "platform.access.manage",
     }
 }
 
@@ -211,10 +217,22 @@ impl PlatformRole {
                 P::PlatformKillswitch,
                 P::PlatformBilling,
                 P::PlatformSecurity,
+                P::PlatformApprovalRequest,
+                P::PlatformApprovalDecide,
             ]),
-            PlatformRole::Billing => BTreeSet::from([P::PlatformTenantRead, P::PlatformBilling]),
-            PlatformRole::Support => BTreeSet::from([P::PlatformTenantRead, P::PlatformUserRead]),
-            PlatformRole::Viewer => BTreeSet::from([P::PlatformTenantRead]),
+            PlatformRole::Billing => BTreeSet::from([
+                P::PlatformTenantRead,
+                P::PlatformBilling,
+                P::PlatformApprovalRequest,
+            ]),
+            PlatformRole::Support => BTreeSet::from([
+                P::PlatformTenantRead,
+                P::PlatformUserRead,
+                P::PlatformApprovalRequest,
+            ]),
+            PlatformRole::Viewer => {
+                BTreeSet::from([P::PlatformTenantRead, P::PlatformApprovalRequest])
+            }
         }
     }
 }
@@ -246,6 +264,18 @@ mod tests {
         }
         for r in PlatformRole::ALL {
             assert!(r.permissions().iter().all(|p| p.is_platform()), "{r}");
+        }
+    }
+
+    /// `platform_admin` can be held temporarily, so it must not lead to more access.
+    #[test]
+    fn only_platform_owners_manage_access() {
+        for r in PlatformRole::ALL {
+            assert_eq!(
+                r.permissions().contains(&Permission::PlatformAccessManage),
+                *r == PlatformRole::Owner,
+                "{r}"
+            );
         }
     }
 

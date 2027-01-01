@@ -86,8 +86,8 @@ erDiagram
 | `encryption_keys` | 🔒\* (scope platform/tenant) | `purpose`, `kms_provider`, `kms_key_ref`, `wrapped_dek` 🔐 (dibungkus KEK), `version`, `algorithm`, `status` | (`tenant_id`, `purpose`, `status`) |
 | `security_settings` | 🔒 (PK = `tenant_id`) | `ip_allowlist`, `idle_timeout_minutes`, `max_session_hours`, `require_2fa` (SSO wajib & ambang ekspor menyusul bersama fiturnya) | - |
 | `audit_checkpoints` | - (platform) | `partition`, `last_entry_id`, `chain_hash`, `signature` | - |
-| `approvals` | 🔒\* | `action`, `payload`, `requested_by`, `approved_by`, `status`, `expires_at` | (`tenant_id`, `status`) - 4-eyes |
-| `access_grants` | - (platform) | `user_id`, `role`, `reason`, `granted_by`, `expires_at`, `revoked_at` | JIT & break-glass |
+| `approvals` (sudah dimigrasi) | 🔒\* (null = platform; baris tenant belum dipakai) | `action` (nama stabil), `payload` (jsonb, tanpa secret, persis yang dijalankan), `reason`, `requested_by`, `status` (`pending`/`approved`/`rejected`/`cancelled`/`expired`), `approved_by`, `rejected_by`, `decision_reason`, `decided_at`, `expires_at` (bawaan 24 jam, maks 7 hari) | (`tenant_id`, `id`); satu permintaan hak sementara yang terbuka per orang. CHECK: penyetuju bukan peminta. Trigger: isi permintaan tidak bisa diubah, keputusan hanya sekali, tidak bisa disetujui setelah lewat waktu |
+| `access_grants` (sudah dimigrasi) | - (platform; RLS: hanya jalur platform) | `approval_id` FK, `user_id`, `role` (hanya `platform_admin`), `reason`, `granted_by`, `starts_at`, `expires_at` (maks 4 jam), `revoked_at`, `revoked_by`, `revoke_reason` | unique `approval_id`; (`user_id`, `expires_at`). Trigger: harus berasal dari permintaan yang disetujui, tidak bisa diperpanjang, dan berakhir bila peran platform dicabut atau akun dinonaktifkan. Dibaca ulang dari database di setiap permintaan. Break-glass belum ada |
 | `impersonation_sessions` | 🔒 (terlihat oleh tenant) | `admin_user_id`, `tenant_id`, `reason`, `started_at`, `ended_at` | (`tenant_id`, `started_at`) |
 
 ```mermaid
@@ -104,6 +104,8 @@ erDiagram
   USERS ||--o{ PASSWORD_RESETS : meminta
   TENANTS ||--o{ TENANT_INVITATIONS : mengundang
   USERS ||--o{ ACCESS_GRANTS : elevasi_JIT
+  USERS ||--o{ APPROVALS : meminta
+  APPROVALS ||--o| ACCESS_GRANTS : menghasilkan
   TENANTS ||--o{ API_KEYS : punya
   TENANTS ||--o{ ENCRYPTION_KEYS : DEK
   TENANTS ||--|| SECURITY_SETTINGS : kebijakan

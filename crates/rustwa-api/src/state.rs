@@ -14,6 +14,7 @@ use rustwa_media::MediaService;
 use rustwa_provider::ProviderRegistry;
 use rustwa_storage::PgPool;
 use rustwa_storage::contents::ContentKeys;
+use rustwa_tenancy::approvals::ApprovalRegistry;
 use tokio::sync::Mutex;
 
 use crate::rate_limit::RateLimits;
@@ -31,6 +32,7 @@ pub struct BuildInfo {
 #[derive(Clone)]
 pub struct AppState {
     inner: Arc<Inner>,
+    approvals: Arc<ApprovalRegistry>,
 }
 
 struct Inner {
@@ -79,6 +81,7 @@ impl AppState {
             },
         );
         Self {
+            approvals: Arc::new(crate::approval_actions()),
             inner: Arc::new(Inner {
                 events,
                 auth,
@@ -99,6 +102,17 @@ impl AppState {
                 media_link_slots: Slots::links(),
             }),
         }
+    }
+
+    /// Replace the actions that need a second person, for tests with an action of their own.
+    #[must_use]
+    pub fn with_approvals(mut self, approvals: ApprovalRegistry) -> Self {
+        self.approvals = Arc::new(approvals);
+        self
+    }
+
+    pub fn approvals(&self) -> &ApprovalRegistry {
+        &self.approvals
     }
 
     /// Set the media storage, once. Without it the media routes answer `SERVICE_UNAVAILABLE`.

@@ -34,6 +34,8 @@ pub enum ErrorCode {
     CsrfInvalid,
     StepUpRequired,
     ConfirmationRequired,
+    SelfApprovalForbidden,
+    ApprovalClosed,
     MfaRequired,
     MfaInvalid,
     MfaExpired,
@@ -83,6 +85,8 @@ impl ErrorCode {
         ErrorCode::CsrfInvalid,
         ErrorCode::StepUpRequired,
         ErrorCode::ConfirmationRequired,
+        ErrorCode::SelfApprovalForbidden,
+        ErrorCode::ApprovalClosed,
         ErrorCode::MfaRequired,
         ErrorCode::MfaInvalid,
         ErrorCode::MfaExpired,
@@ -132,6 +136,8 @@ impl ErrorCode {
             ErrorCode::CsrfInvalid => "CSRF_INVALID",
             ErrorCode::StepUpRequired => "STEP_UP_REQUIRED",
             ErrorCode::ConfirmationRequired => "CONFIRMATION_REQUIRED",
+            ErrorCode::SelfApprovalForbidden => "SELF_APPROVAL_FORBIDDEN",
+            ErrorCode::ApprovalClosed => "APPROVAL_CLOSED",
             ErrorCode::MfaRequired => "MFA_REQUIRED",
             ErrorCode::MfaInvalid => "MFA_INVALID",
             ErrorCode::MfaExpired => "MFA_EXPIRED",
@@ -173,6 +179,7 @@ impl ErrorCode {
             | ErrorCode::SetupRequired
             | ErrorCode::CsrfInvalid
             | ErrorCode::StepUpRequired
+            | ErrorCode::SelfApprovalForbidden
             | ErrorCode::MfaRequired
             | ErrorCode::MfaEnrollmentRequired
             | ErrorCode::PasskeyRequired
@@ -185,6 +192,7 @@ impl ErrorCode {
             // already be on its way.
             ErrorCode::Conflict
             | ErrorCode::ConfirmationRequired
+            | ErrorCode::ApprovalClosed
             | ErrorCode::SetupAlreadyCompleted
             | ErrorCode::SessionNotConnected
             | ErrorCode::SessionLoggedOut

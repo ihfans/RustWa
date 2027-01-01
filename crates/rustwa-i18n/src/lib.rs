@@ -168,6 +168,14 @@ pub fn error_message(code: &str, locale: Locale) -> Option<&'static str> {
             "Confirm your identity to continue.",
             "Konfirmasi identitas Anda untuk melanjutkan.",
         ),
+        "SELF_APPROVAL_FORBIDDEN" => (
+            "Your own request needs a decision by someone else.",
+            "Permintaan Anda sendiri harus diputuskan oleh orang lain.",
+        ),
+        "APPROVAL_CLOSED" => (
+            "This request is no longer open.",
+            "Permintaan ini sudah tidak terbuka lagi.",
+        ),
         "MFA_REQUIRED" => ("A second factor is required.", "Faktor kedua diperlukan."),
         "MFA_INVALID" => (
             "The second factor is wrong or was already used.",

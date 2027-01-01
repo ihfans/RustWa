@@ -108,7 +108,59 @@ export interface AuditVerification {
   verified_at: string;
 }
 
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/** Something that a second person decides about. */
+export interface Approval {
+  id: string;
+  action: string;
+  /** Exactly this is carried out after the approval. */
+  payload: Record<string, unknown>;
+  reason: string;
+  status: string;
+  requested_by: StaffMember;
+  decided_by: StaffMember | null;
+  decision_reason: string | null;
+  decided_at: string | null;
+  created_at: string;
+  expires_at: string;
+  can_decide: boolean;
+  can_cancel: boolean;
+}
+
+/** Temporary platform rights. */
+export interface AccessGrant {
+  id: string;
+  user: StaffMember;
+  role: string;
+  reason: string;
+  granted_by: StaffMember | null;
+  starts_at: string;
+  expires_at: string;
+}
+
+/** Requests for temporary rights are a list of their own. */
+export type ApprovalList = "approvals" | "access-requests";
+export type Decision = "approve" | "reject" | "cancel";
+
+export const APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+  "expired",
+] as const;
+export const ACCESS_MINUTES = [15, 30, 60, 120, 240] as const;
+
 export const adminKeys = {
+  approvals: ["admin", "approvals"] as const,
+  approvalList: (list: ApprovalList, status: string) =>
+    ["admin", "approvals", list, status] as const,
+  activeGrants: ["admin", "approvals", "grants"] as const,
   tenants: ["admin", "tenants"] as const,
   tenantList: (status: string) => ["admin", "tenants", status] as const,
   tenantSuggestions: ["admin", "tenants", "list", "suggestions"] as const,
@@ -209,4 +261,47 @@ export async function verifyAuditLog(scope: string): Promise<AuditVerification> 
     body: { scope },
   });
   return res.data;
+}
+
+export function fetchApprovals(
+  list: ApprovalList,
+  status: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<Page<Approval>> {
+  return fetchPage(withQuery(`/admin/v1/${list}`, { status, cursor }), signal);
+}
+
+export async function decideApproval(
+  list: ApprovalList,
+  id: string,
+  decision: Decision,
+  reason: string,
+): Promise<void> {
+  await apiRequest(`/admin/v1/${list}/${encodeURIComponent(id)}/${decision}`, {
+    method: "POST",
+    ...(decision === "cancel" ? {} : { body: reason ? { reason } : {} }),
+  });
+}
+
+export async function requestAccess(minutes: number, reason: string): Promise<void> {
+  await apiRequest("/admin/v1/access-requests", {
+    method: "POST",
+    body: { duration_minutes: minutes, reason },
+  });
+}
+
+/** All of them for platform owners, otherwise one's own. */
+export function fetchActiveGrants(
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<Page<AccessGrant>> {
+  return fetchPage(withQuery("/admin/v1/access-grants", { status: "active", cursor }), signal);
+}
+
+export async function revokeGrant(id: string, reason: string): Promise<void> {
+  await apiRequest(`/admin/v1/access-grants/${encodeURIComponent(id)}/revoke`, {
+    method: "POST",
+    body: reason ? { reason } : {},
+  });
 }

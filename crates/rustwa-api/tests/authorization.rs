@@ -33,6 +33,7 @@ fn expected() -> BTreeMap<&'static str, &'static [&'static str]> {
         "platform_viewer",
     ];
     const MANAGE: &[&str] = &["platform_owner", "platform_admin"];
+    const OWNER: &[&str] = &["platform_owner"];
     const SUPPORT: &[&str] = &["platform_owner", "platform_admin", "platform_support"];
     BTreeMap::from([
         ("GET /v1/users", USERS),
@@ -109,6 +110,17 @@ fn expected() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("GET /admin/v1/users", SUPPORT),
         ("GET /admin/v1/audit-logs", MANAGE),
         ("POST /admin/v1/audit-logs/verify", MANAGE),
+        ("GET /admin/v1/approvals", READ),
+        ("POST /admin/v1/approvals/{id}/approve", MANAGE),
+        ("POST /admin/v1/approvals/{id}/reject", MANAGE),
+        ("POST /admin/v1/approvals/{id}/cancel", READ),
+        ("GET /admin/v1/access-requests", READ),
+        ("POST /admin/v1/access-requests", READ),
+        ("POST /admin/v1/access-requests/{id}/approve", OWNER),
+        ("POST /admin/v1/access-requests/{id}/reject", OWNER),
+        ("POST /admin/v1/access-requests/{id}/cancel", READ),
+        ("GET /admin/v1/access-grants", READ),
+        ("POST /admin/v1/access-grants/{id}/revoke", READ),
     ])
 }
 
@@ -166,6 +178,12 @@ fn concrete(d: &RouteDecl) -> String {
         IdPrefix::User
     } else if d.path.contains("/api-keys/") {
         IdPrefix::ApiKey
+    } else if d.path.contains("/approvals/") {
+        IdPrefix::Approval
+    } else if d.path.contains("/access-requests/") {
+        IdPrefix::AccessRequest
+    } else if d.path.contains("/access-grants/") {
+        IdPrefix::AccessGrant
     } else if d.path.contains("/tenants/") {
         IdPrefix::Tenant
     } else if d.path.starts_with("/v1/sessions/") {
@@ -299,6 +317,14 @@ async fn sensitive_routes_need_step_up() {
         "PATCH /admin/v1/tenants/{id}/quotas",
         "PATCH /v1/retention/settings",
         "PATCH /v1/security/settings",
+        "POST /admin/v1/access-grants/{id}/revoke",
+        "POST /admin/v1/access-requests",
+        "POST /admin/v1/access-requests/{id}/approve",
+        "POST /admin/v1/access-requests/{id}/cancel",
+        "POST /admin/v1/access-requests/{id}/reject",
+        "POST /admin/v1/approvals/{id}/approve",
+        "POST /admin/v1/approvals/{id}/cancel",
+        "POST /admin/v1/approvals/{id}/reject",
         "POST /admin/v1/kill-switch",
         "POST /admin/v1/tenants/{id}/reactivate",
         "POST /admin/v1/tenants/{id}/suspend",
