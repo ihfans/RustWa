@@ -48,10 +48,11 @@ Legend: ✅ done · 🚧 in progress · 🗓 planned
 | Identity | Workspace security policy: require two-step sign-in, idle timeout, session length, IP allowlist | ✅ |
 | Identity | Email invitations, password reset, notices for new sign-ins and security changes | ✅ |
 | Identity | Per-tenant quotas (members, API keys, WhatsApp sessions, webhooks, media storage and messages per month) | ✅ |
-| Security | Envelope encryption per tenant for message contents, contact names, media files, authenticator secrets, session keys and pairing data | ✅ |
+| Security | Envelope encryption per tenant for message contents, sender and conversation names, contact notes, media files, authenticator secrets, session keys and pairing data | ✅ |
 | Privacy | Retention per workspace: contents and files 90 days, message metadata 2 years by default | ✅ |
+| Security | Two-person approval and temporary admin rights (up to 4 hours) for platform staff | 🚧 |
 | Security | Master key rotation without downtime (`rustwa-server keys rewrap`) | ✅ |
-| Security | Confirmation token before an API key can delete a WhatsApp session, webhook or notification channel | ✅ |
+| Security | Confirmation token before an API key can delete a WhatsApp session, webhook, notification channel, contact, custom field or tag | ✅ |
 | Messaging | Provider abstraction, capability model and sandbox provider | ✅ |
 | Messaging | WhatsApp sessions over the REST API: QR and code pairing, automatic reconnect, crash-safe takeover between workers and a dashboard page with live status (sandbox provider only so far) | 🚧 |
 | Messaging | Send and receive messages over the REST API: priorities, bulk requests, `Idempotency-Key`, delivery status, conversations (sandbox provider only so far) | 🚧 |
@@ -62,9 +63,11 @@ Legend: ✅ done · 🚧 in progress · 🗓 planned
 | Messaging | [Alerts](docs/notifications.md) for disconnected sessions, disabled webhooks and webhooks left behind by removed members: dashboard inbox, email and Telegram | ✅ |
 | Providers | Official WhatsApp Cloud API (Meta WhatsApp Business Platform) | 🗓 |
 | Providers | WhatsApp Web multi-device (unofficial, isolated behind a feature flag) | 🗓 |
-| CRM | Contacts, custom fields, tags, segments, import/export, consent & opt-out | 🗓 |
+| CRM | Contacts with custom fields, tags, E.164 phone numbers, search and duplicate detection over the REST API (no dashboard page yet) | 🚧 |
+| CRM | Segments, import/export, consent & opt-out | 🗓 |
 | Campaigns | Opt-in broadcast campaigns, templates, scheduled & recurring messages, auto-reply | 🗓 |
 | Platform | Super Admin console: tenants, suspend and reactivate, quotas, users, audit log (sessions, campaigns and system health are planned) | 🚧 |
+| Platform | Kill switch for WhatsApp providers, for the whole instance or one tenant | ✅ |
 | Platform | Optional separate listener for the admin console and metrics (`RUSTWA_ADMIN_BIND`) | ✅ |
 | Platform | Abuse monitoring, optional cloud/billing mode | 🗓 |
 
@@ -134,7 +137,7 @@ RustWa is a **modular monolith**: a Cargo workspace of focused crates compiled i
 | 3 | Provider abstraction + sandbox provider | ✅ |
 | 4 | Sessions, messages, events & webhooks | 🚧 |
 | 5 | Unofficial WhatsApp Web provider (isolated, feature-flagged) | 🗓 |
-| 6 | Contacts, campaigns & history → **MVP** | 🗓 |
+| 6 | Contacts, campaigns & history → **MVP** | 🚧 |
 | 7 | Official WhatsApp Cloud API provider | 🗓 |
 | 8 | Cloud / SaaS mode & billing | 🗓 |
 | 9-10 | Ecosystem, production hardening, global readiness | 🗓 |
@@ -185,7 +188,7 @@ Third-party notices: [NOTICE](NOTICE).
 - **Multi-tenant** - satu instalasi untuk banyak klien, data tiap klien terisolasi.
 - **Self-host** - data tetap di server Anda sendiri.
 
-**Status:** pre-alpha, belum layak produksi. Fondasi inti (server, health check, antrian job, dashboard awal, bahasa Inggris & Indonesia, Docker, CI) serta akun, passkey, autentikator (TOTP), undangan email, reset kata sandi, API key, peran, isolasi tenant, dan audit log sudah ada. Sesi WhatsApp (termasuk halaman dashboard dengan QR dan status langsung) serta kirim dan terima pesan sudah tersedia, tetapi baru dengan provider sandbox (simulasi, tidak mengirim ke WhatsApp). Pesan media (gambar, video, audio, stiker, dokumen) dan [peringatan sesi terputus](docs/notifications.md) lewat email atau Telegram sudah tersedia. Event real-time (SSE), [webhook bertanda tangan](docs/webhooks.md), batas laju API, kuota pesan bulanan, enkripsi isi pesan dan file per tenant, serta masa simpan data juga sudah ada; fitur lain masih direncanakan.
+**Status:** pre-alpha, belum layak produksi. Fondasi inti (server, health check, antrian job, dashboard awal, bahasa Inggris & Indonesia, Docker, CI) serta akun, passkey, autentikator (TOTP), undangan email, reset kata sandi, API key, peran, isolasi tenant, dan audit log sudah ada. Sesi WhatsApp (termasuk halaman dashboard dengan QR dan status langsung) serta kirim dan terima pesan sudah tersedia, tetapi baru dengan provider sandbox (simulasi, tidak mengirim ke WhatsApp). Pesan media (gambar, video, audio, stiker, dokumen) dan [peringatan sesi terputus](docs/notifications.md) lewat email atau Telegram sudah tersedia. Event real-time (SSE), [webhook bertanda tangan](docs/webhooks.md), batas laju API, kuota pesan bulanan, enkripsi isi pesan dan file per tenant, masa simpan data, kill switch provider, serta kontak dengan field kustom dan tag (baru lewat API) juga sudah ada; fitur lain masih direncanakan.
 
 **Mulai cepat:** `./scripts/dev-setup.sh`, lalu `cargo run -p rustwa-server -- serve`, (opsional) `pnpm -C web dev`, buka http://localhost:8080 dan masukkan token setup yang tercetak di log server. Untuk Docker Compose lihat [`deploy/README.md`](deploy/README.md).
 
