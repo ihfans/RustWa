@@ -148,6 +148,10 @@ fn seed_sql(table: &str) -> &'static str {
             "INSERT INTO message_usage (tenant_id, period, messages)
              SELECT $1, '2027-01-01', 1 WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
         }
+        "feature_flags" => {
+            "INSERT INTO feature_flags (id, key, scope, tenant_id, value)
+             SELECT $3, 'provider.sandbox', 'tenant', $1, 'false' WHERE $2::uuid IS NOT NULL"
+        }
         "session_incidents" => {
             "INSERT INTO session_incidents (session_id, tenant_id, down_since)
              SELECT $3, $1, now() WHERE $2::uuid IS NOT NULL"

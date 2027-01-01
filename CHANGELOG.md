@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Warning when a removed member leaves active webhooks behind: `active_webhooks` for each member and in the answer to a removal, and a `webhook.creator_removed` alert. The webhooks stay on. Webhooks show who created them (`created_by`). Existing notification channels have to subscribe to the new alert.
 - Retention: message contents and files are removed after 90 days and message metadata after 2 years. `GET` and `PATCH /v1/retention/settings` and a card in the dashboard settings change this per workspace. Messages show `contents_removed_at`. Backups made earlier keep removed contents until they expire.
   **Upgrading:** nothing is removed from existing workspaces in the first 30 days after the upgrade. After that, everything older than the periods above is deleted for good. Set longer periods before then to keep more; `deletion_starts_at` and the dashboard show when it starts.
+- Kill switch for providers, for the whole instance or for one tenant: `POST /admin/v1/kill-switch` (permission `platform.killswitch`, with step-up and a recorded reason), `GET /admin/v1/feature-flags`, and a page in the Super Admin console. Within a few seconds every process stops sending through a provider that is off, and its open connections are closed without unlinking the phones. Sessions connect again on their own once it is on. Messages wait meanwhile and can expire. The switches are stored in the database; while they cannot be read, nothing is sent.
 
 ### Fixed
 

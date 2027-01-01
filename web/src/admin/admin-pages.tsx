@@ -6,6 +6,7 @@ export { AdminAuditPage } from "./admin-audit";
 export { AdminTenantDetailPage } from "./admin-tenant-detail";
 export { AdminTenantsPage } from "./admin-tenants";
 export { AdminUsersPage } from "./admin-users";
+export { AdminSwitchesPage } from "./provider-switches";
 
 export function AdminOverviewPage() {
   const { t } = useTranslation();

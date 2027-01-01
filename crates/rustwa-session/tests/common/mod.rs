@@ -10,7 +10,7 @@ use rustwa_crypto::{FileKms, KeyManagementProvider, MasterKey};
 use rustwa_jobs::BackoffPolicy;
 use rustwa_media::{MediaService, Store};
 use rustwa_provider::sandbox::{PairingScript, SandboxConfig, SandboxProvider};
-use rustwa_provider::{Provider, ProviderRegistry, ProviderType, StaticSwitch};
+use rustwa_provider::{Provider, ProviderRegistry, ProviderSwitch, ProviderType, StaticSwitch};
 use rustwa_session::sessions::{self, NewSession, Session, SessionStatus as S};
 use rustwa_session::{Supervisor, SupervisorConfig, accounts};
 use rustwa_storage::PgPool;
@@ -143,7 +143,16 @@ impl World {
     }
 
     pub fn start_with(&self, config: SupervisorConfig, provider: Arc<dyn Provider>) -> Running {
-        let mut registry = ProviderRegistry::new(self.switch.clone());
+        self.start_on(self.switch.clone(), config, provider)
+    }
+
+    pub fn start_on(
+        &self,
+        switch: Arc<dyn ProviderSwitch>,
+        config: SupervisorConfig,
+        provider: Arc<dyn Provider>,
+    ) -> Running {
+        let mut registry = ProviderRegistry::new(switch);
         registry.register(provider);
         let kms: Arc<dyn KeyManagementProvider> = self.kms.clone();
         let supervisor = Supervisor::new(

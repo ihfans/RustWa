@@ -520,7 +520,14 @@ describe("admin navigation", () => {
     [
       "viewer",
       ["platform.tenant.read"],
-      ["Overview", "Tenants", "Sessions", "Campaigns & Abuse", "System Health"],
+      [
+        "Overview",
+        "Tenants",
+        "Sessions",
+        "Campaigns & Abuse",
+        "Provider switches",
+        "System Health",
+      ],
     ],
     ["user reader", ["platform.user.read"], ["Overview", "Users", "System Health"]],
     ["security", ["platform.security"], [...always, "Security", "Audit"]],

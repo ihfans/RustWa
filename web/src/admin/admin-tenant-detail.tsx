@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { adminKeys, fetchTenant } from "@/lib/admin-api";
 import { ApiError } from "@/lib/api";
 import { useCan } from "@/lib/session";
+import { TenantSwitchPanel } from "./provider-switches";
 import { QuotaPanel } from "./quota-panel";
 import { TenantStatusBadge } from "./tenant-status-badge";
 
@@ -71,6 +72,7 @@ function TenantDetail({ tenantId }: { tenantId: string }) {
           </CardContent>
         </Card>
         <QuotaPanel tenantId={tenant.id} />
+        <TenantSwitchPanel tenantId={tenant.id} />
       </>
     );
   } else if (query.error instanceof ApiError && query.error.code === "FORBIDDEN") {

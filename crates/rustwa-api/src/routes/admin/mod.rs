@@ -2,6 +2,7 @@
 
 pub mod audit;
 pub mod quotas;
+pub mod switches;
 pub mod tenants;
 pub mod users;
 
@@ -17,6 +18,7 @@ use crate::{ApiError, AppState};
 pub fn routes(state: &AppState) -> ApiRoutes {
     tenants::routes(state)
         .merge(quotas::routes(state))
+        .merge(switches::routes(state))
         .merge(users::routes(state))
         .merge(audit::routes(state))
 }

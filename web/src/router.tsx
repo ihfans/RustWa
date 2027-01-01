@@ -209,6 +209,7 @@ const adminChildren = [
   adminUsersRoute,
   adminChild("sessions", "AdminSessionsPage"),
   adminChild("campaigns", "AdminCampaignsPage"),
+  adminChild("switches", "AdminSwitchesPage"),
   adminChild("health", "AdminHealthPage"),
   adminChild("security", "AdminSecurityPage"),
   adminAuditRoute,

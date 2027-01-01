@@ -16,6 +16,7 @@ mod leases;
 mod secret;
 pub mod sessions;
 mod supervisor;
+pub mod switches;
 
 pub use leases::RetryPolicy;
 pub use supervisor::{Supervisor, SupervisorConfig};

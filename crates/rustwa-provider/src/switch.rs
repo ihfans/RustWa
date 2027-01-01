@@ -18,7 +18,8 @@ pub trait ProviderSwitch: Send + Sync {
     fn state(&self, provider: ProviderType, session: SessionRef) -> BoxFuture<'_, SwitchState>;
 }
 
-/// Switch per provider type, held in memory. Everything is on at first.
+/// Switch per provider type, held in memory. Everything is on at first. Meant for tests: a server
+/// uses the one in the database.
 #[derive(Debug, Default)]
 pub struct StaticSwitch {
     off: RwLock<HashSet<ProviderType>>,

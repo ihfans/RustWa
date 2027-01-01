@@ -103,7 +103,12 @@ pub struct SupervisorConfig {
     pub retry: RetryPolicy,
     /// A connection that lasted this long resets the retry count.
     pub stable_after: Duration,
-    /// How often to look whether a provider that was switched off is back.
+    /// How often an open connection looks whether its provider was switched off. Together with
+    /// [`switches::MAX_STALENESS`](crate::switches::MAX_STALENESS) this bounds how long it stays
+    /// open afterwards.
+    pub switch_poll: Duration,
+    /// Shortest pause of a session whose provider is switched off. After that it waits without
+    /// being tried until the switch in the database is on.
     pub switched_off_retry: Duration,
     /// How often to look for messages when no notification arrives.
     pub outbox_poll: Duration,
@@ -129,7 +134,8 @@ impl SupervisorConfig {
                 max_attempts: 30,
             },
             stable_after: Duration::from_secs(60),
-            switched_off_retry: Duration::from_secs(60),
+            switch_poll: Duration::from_secs(1),
+            switched_off_retry: Duration::from_secs(5),
             outbox_poll: Duration::from_secs(15),
             send_retry: rustwa_messaging::RetryPolicy::default(),
             shutdown_grace: Duration::from_secs(30),
@@ -448,6 +454,11 @@ impl Task {
         if !self.claim.tenant_active {
             return Some(self.closed_by(Intent::TenantSuspended, None));
         }
+        // Before anything is written, so that a session that stays off does not report a new
+        // status with every look.
+        if self.switched_off().await {
+            return Some(self.closed_by(Intent::SwitchedOff, None));
+        }
         let mut keeper = pin!(self.keep());
         let opened = tokio::select! {
             biased;
@@ -549,14 +560,25 @@ impl Task {
         }
     }
 
-    /// Renew the lease until there is a reason to close the connection.
-    async fn keep(&self) -> Intent {
-        let config = &self.shared.config;
+    /// Whether the provider is known to be off. An unreadable switch stops connects and sends, but
+    /// is no reason to drop a connection.
+    async fn switched_off(&self) -> bool {
         let claim = &self.claim;
         let session = SessionRef {
             tenant_id: claim.ctx.tenant_id(),
             session_id: claim.session_id,
         };
+        self.shared
+            .providers
+            .check_enabled(claim.provider_type, session)
+            .await
+            .is_err_and(|e| e.code() == ProviderErrorCode::Disabled)
+    }
+
+    /// Renew the lease until there is a reason to close the connection.
+    async fn keep(&self) -> Intent {
+        let config = &self.shared.config;
+        let claim = &self.claim;
         loop {
             if self.shutdown.is_cancelled() {
                 return Intent::Shutdown;
@@ -588,19 +610,20 @@ impl Task {
                     }
                 }
             }
-            let enabled = self
-                .shared
-                .providers
-                .check_enabled(claim.provider_type, session)
-                .await;
-            // An unreadable switch stops sends, but is no reason to drop the connection.
-            if enabled.is_err_and(|e| e.code() == ProviderErrorCode::Disabled) {
-                return Intent::SwitchedOff;
-            }
-            tokio::select! {
-                () = self.shutdown.cancelled() => {}
-                () = self.signals.command.notified() => {}
-                () = sleep(config.renew_interval()) => {}
+            let renew_at = Instant::now() + config.renew_interval();
+            loop {
+                if self.switched_off().await {
+                    return Intent::SwitchedOff;
+                }
+                let now = Instant::now();
+                if now >= renew_at {
+                    break;
+                }
+                tokio::select! {
+                    () = self.shutdown.cancelled() => break,
+                    () = self.signals.command.notified() => break,
+                    () = sleep_until(renew_at.min(now + config.switch_poll)) => {}
+                }
             }
         }
     }

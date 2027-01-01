@@ -141,7 +141,7 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | --- | --- | --- | --- | --- |
 | T-PRV-1 | T | Hasil kirim tak pasti dianggap gagal lalu dikirim ulang (pesan ganda), atau dianggap sukses | S/S | `SendOutcome` tiga arah, timeout dan koneksi putus selalu `Unknown`, dinormalkan di `ProviderConnection` (ada, teruji). Status `UNKNOWN` disimpan, tidak pernah dikirim ulang otomatis, dan diperbaiki oleh laporan pengiriman (ada, teruji) |
 | T-PRV-2 | I | Nomor, isi pesan, data pairing, atau kredensial bocor lewat log, error, atau diagnostik | S/T | Tipe `Redacted`/`SecretBytes`, error tanpa teks bebas, diagnostik hanya enum dan penghitung (ada, teruji termasuk log level TRACE) |
-| T-PRV-3 | E | Provider yang dimatikan tetap dipakai | S/T | Switch dicek saat connect dan setiap send, tidak terbaca = mati (ada, teruji). Penyimpanan switch dan penutupan koneksi yang sudah terbuka: rencana |
+| T-PRV-3 | E | Provider yang dimatikan tetap dipakai | S/T | Switch dicek saat connect dan setiap send, tidak terbaca = mati (ada, teruji). Switch global dan per tenant ada di database, berlaku di semua proses paling lambat 3 detik, lalu koneksi yang terbuka ditutup (ada, teruji). Tenant tidak bisa menulis switch (RLS, teruji). Per region: rencana |
 | T-PRV-4 | S | Sandbox disangka pengiriman nyata | S/S | `provider_type: "sandbox"`, `simulated` di diagnostik, ID pesan `sandbox-`, QR dan kode yang jelas palsu, tanpa jaringan; label di dashboard menyusul |
 | T-PRV-5 | T/I | Sesi menunjuk akun atau kunci tenant lain; ciphertext dipindah antar baris atau tenant | R/K | RLS `FORCE`, FK komposit, AAD tenant + tabel + kolom + baris (ada, teruji di level SQL) |
 | T-PRV-6 | D | Provider menggantung, konsumen event lambat, atau pesan masuk raksasa | S/S | Batas waktu setiap panggilan, kanal event terbatas, penutupan tidak menunggu konsumen, teks, nama, dan emoji masuk dipotong, event dengan ID raksasa dibuang (ada, teruji) |
@@ -218,7 +218,7 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | --- | --- | --- | --- | --- |
 | T-ADM-1 | S | Akses panel dari internet publik | S/K | `/admin` hanya via zero-trust/IP allowlist; host/port terpisah opsional |
 | T-ADM-2 | E | Penyalahgunaan impersonation | S/T | Terbatas, berbatas waktu, alasan wajib, ditampilkan ke tenant, audit |
-| T-ADM-3 | E | Satu admin melakukan aksi destruktif (kill switch global, hapus tenant, rotasi KEK) | R/K | 4-eyes, JIT ≤4 jam, break-glass + alert |
+| T-ADM-3 | E | Satu admin melakukan aksi destruktif (kill switch global, hapus tenant, rotasi KEK) | R/K | 4-eyes, JIT ≤4 jam, break-glass + alert. Kill switch: sesi passkey, step-up, permission `platform.killswitch`, alasan wajib, dan audit di log platform serta log tenant yang terkena (ada, teruji) |
 | T-ADM-4 | R | Admin menghapus jejak | R/K | Hash chain per partisi + trigger append-only + `rustwa-server audit verify` (ada); checkpoint HMAC terjadwal di worker (ada); salinan di luar database lewat `audit checkpoint --output` masih tugas operator, dan hanya salinan itu yang membuktikan log ditulis ulang bersama checkpoint-nya |
 | T-ADM-5 | I | XSS tersimpan dari data tenant ke admin (privilege tinggi) | S/K | Escape, CSP ketat, Trusted Types |
 

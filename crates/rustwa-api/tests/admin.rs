@@ -494,3 +494,173 @@ async fn audit_verification_reports_damage() {
     verify("platform").await.ok();
     f.cleanup().await;
 }
+
+#[tokio::test]
+async fn kill_switches_are_set_listed_and_audited() {
+    const FLAGS: &str = "/admin/v1/feature-flags";
+    const SWITCH: &str = "/admin/v1/kill-switch";
+    let f = Fixture::ready().await;
+    let (a, b) = (f.tenant("alpha").await, f.tenant("beta").await);
+    let mut clients = Vec::new();
+    for (tenant, email) in [(a, "a@example.com"), (b, "b@example.com")] {
+        f.member(tenant, email, "owner").await;
+        clients.push(f.login(email).await);
+    }
+    let mut admin = staff(&f, "platform_admin").await;
+
+    // Providers of this instance are listed before anybody touched them.
+    let untouched = json!([{"key": "provider.sandbox", "provider": "sandbox", "scope": "global",
+        "tenant_id": null, "tenant_name": null, "enabled": true, "updated_by": null,
+        "updated_at": null}]);
+    assert_eq!(admin.get(FLAGS).await.ok(), untouched);
+    let of_a = format!("{FLAGS}?scope={}", ten(a));
+    let list = admin.get(&of_a).await.ok();
+    assert_eq!(list[0]["tenant_id"], ten(a));
+    assert_eq!(list[0]["enabled"], true);
+    let tenants = format!("{FLAGS}?scope=tenant");
+    assert_eq!(admin.get(&tenants).await.ok(), json!([]));
+
+    let body = |tenant: Option<Uuid>, enabled: bool| {
+        let mut body = json!({"provider": "sandbox", "scope": "global", "enabled": enabled,
+            "reason": " spam wave "});
+        if let Some(tenant) = tenant {
+            body["scope"] = "tenant".into();
+            body["tenant_id"] = ten(tenant).into();
+        }
+        body
+    };
+    let changed = admin.post(SWITCH, body(None, false)).await.ok();
+    assert_eq!(changed["enabled"], false);
+    assert!(changed["updated_by"].as_str().unwrap().starts_with("usr_"));
+    assert!(changed["updated_at"].is_string());
+    assert_eq!(admin.get(FLAGS).await.ok(), json!([changed]));
+    let d = admin
+        .post(SWITCH, body(None, false))
+        .await
+        .err(409, "CONFLICT");
+    assert_eq!(d["reason"], "already_off");
+    for tenant in [a, b] {
+        admin.post(SWITCH, body(Some(tenant), false)).await.ok();
+    }
+    admin.post(SWITCH, body(Some(b), true)).await.ok();
+    // Also one that this process does not have: a worker may.
+    let mut web = body(None, false);
+    web["provider"] = "web_unofficial".into();
+    admin.post(SWITCH, web).await.ok();
+    assert_eq!(admin.get(FLAGS).await.ok().as_array().unwrap().len(), 2);
+
+    // Newest first, page by page.
+    let page = admin.get(&format!("{tenants}&limit=1")).await;
+    let cursor = page.body["meta"]["next_cursor"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let first = page.ok();
+    assert_eq!(
+        (&first[0]["tenant_name"], &first[0]["enabled"]),
+        (&json!("beta"), &json!(true))
+    );
+    let rest = admin
+        .get(&format!("{tenants}&limit=1&cursor={cursor}"))
+        .await;
+    assert_eq!(rest.body["meta"]["has_more"], false);
+    let rest = rest.ok();
+    assert_eq!(rest[0]["tenant_id"], ten(a));
+    assert_eq!(rest, admin.get(&of_a).await.ok());
+
+    // Each tenant sees only what concerns it, and not the reason.
+    for (client, actions) in clients.iter_mut().zip([
+        &["provider.switched_off"][..],
+        &["provider.switched_on", "provider.switched_off"],
+    ]) {
+        let log = client.get("/v1/audit-logs").await.ok();
+        let entries: Vec<&Value> = log
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["resource_type"] == "provider")
+            .collect();
+        let seen: Vec<&Value> = entries.iter().map(|e| &e["action"]).collect();
+        assert_eq!(seen, actions);
+        assert!(!log.to_string().contains("spam wave"));
+    }
+    let log = admin
+        .get("/admin/v1/audit-logs?scope=platform&action=provider.switched_off")
+        .await
+        .ok();
+    let log = log.as_array().unwrap();
+    assert_eq!(log.len(), 4);
+    assert!(log.iter().all(|e| e["reason"] == "spam wave"));
+    assert_eq!(log[3]["metadata"]["scope"], "global");
+    assert_eq!(log[3]["actor_type"], "platform_user");
+    assert!(log[3]["metadata"]["request_id"].is_string());
+    assert_eq!(log[2]["metadata"]["tenant_id"], ten(a));
+    f.cleanup().await;
+}
+
+#[tokio::test]
+async fn kill_switch_requests_are_checked() {
+    const SWITCH: &str = "/admin/v1/kill-switch";
+    let f = Fixture::ready().await;
+    let t = f.tenant("alpha").await;
+    let mut admin = staff(&f, "platform_admin").await;
+    let good = json!({"provider": "sandbox", "scope": "global", "enabled": false, "reason": "x"});
+    for (change, details) in [
+        (json!({"provider": "fax"}), json!({"provider": "invalid"})),
+        (json!({"provider": ""}), json!({"provider": "required"})),
+        (json!({"scope": "region"}), json!({"scope": "invalid"})),
+        (json!({"scope": ""}), json!({"scope": "required"})),
+        // Never everybody by mistake.
+        (
+            json!({"tenant_id": ten(t)}),
+            json!({"tenant_id": "invalid"}),
+        ),
+        (json!({"scope": "tenant"}), json!({"tenant_id": "required"})),
+        (
+            json!({"scope": "tenant", "tenant_id": "usr_x"}),
+            json!({"tenant_id": "invalid"}),
+        ),
+        (json!({"enabled": null}), json!({"enabled": "required"})),
+        (json!({"reason": " "}), json!({"reason": "required"})),
+        (json!({"reason": "a\nb"}), json!({"reason": "invalid"})),
+    ] {
+        let mut body = good.clone();
+        for (key, value) in change.as_object().unwrap() {
+            body[key] = value.clone();
+        }
+        let d = admin.post(SWITCH, body).await.err(422, "VALIDATION_ERROR");
+        assert_eq!(d, details, "{change}");
+    }
+    let mut nobody = good.clone();
+    nobody["scope"] = "tenant".into();
+    nobody["tenant_id"] = ten(new_uuid()).into();
+    admin.post(SWITCH, nobody).await.err(404, "NOT_FOUND");
+    for (scope, status, code) in [
+        ("everything".to_owned(), 422, "VALIDATION_ERROR"),
+        (ten(new_uuid()), 404, "NOT_FOUND"),
+    ] {
+        let uri = format!("/admin/v1/feature-flags?scope={scope}");
+        admin.get(&uri).await.err(status, code);
+    }
+
+    let mut unconfirmed = f.login("platform_admin@example.com").await;
+    unconfirmed
+        .post(SWITCH, good.clone())
+        .await
+        .err(403, "STEP_UP_REQUIRED");
+    let mut password = f.login_password_only("platform_admin@example.com").await;
+    let refused = password.post(SWITCH, good.clone()).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    // A role taken away while the request runs no longer counts.
+    f.overtaken_by(
+        "DELETE FROM platform_memberships",
+        admin,
+        http::Method::POST,
+        SWITCH,
+        Some(good),
+    )
+    .await
+    .err(403, "FORBIDDEN");
+    assert_eq!(f.audit_count("provider.switched_off").await, 0);
+    f.cleanup().await;
+}

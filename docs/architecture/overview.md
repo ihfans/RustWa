@@ -89,7 +89,7 @@ API tidak pernah membuka koneksi. Ia hanya mencatat perintah di baris `sessions`
 3. **Fencing**: setiap tulisan mengunci baris sesi dan mencocokkan pemilik + epoch. Worker yang gagal memperpanjang lease menutup koneksinya sebelum lease habis.
 4. **Akhir percobaan** dicatat bersama pelepasan lease: `DISCONNECTED` dengan `next_retry_at` (backoff 2 detik sampai 10 menit, 30 kali berturut-turut, lalu `FAILED`), atau berhenti bila butuh tindakan orang (`AUTHENTICATION_REQUIRED`, `BANNED_OR_LOGGED_OUT`). Perintah API yang lebih baru (`generation` berbeda) selalu menang atas hasil lama.
 
-Kill switch provider dan penangguhan tenant menutup koneksi paling lambat pada perpanjangan lease berikutnya dan tidak dihitung sebagai kegagalan. Setiap perubahan status divalidasi state machine dan menulis satu baris `events` dalam transaksi yang sama. QR dan pairing code lewat database dalam bentuk terenkripsi (DEK tenant), berlaku hitungan detik, dan dihapus begitu pairing selesai.
+Penangguhan tenant menutup koneksi paling lambat pada perpanjangan lease berikutnya. Kill switch provider lebih cepat: berlaku di semua proses paling lambat 3 detik setelah disimpan, dan task sesi memeriksanya tiap detik lalu menutup koneksi tanpa melepas tautan ponsel. Keduanya jeda, bukan kegagalan: sesi yang dijeda kill switch tidak diambil worker selama switch mati, dan tersambung lagi sendiri setelah switch nyala. Pesan yang antre tetap menunggu sampai masa berlakunya habis. Setiap perubahan status divalidasi state machine dan menulis satu baris `events` dalam transaksi yang sama. QR dan pairing code lewat database dalam bentuk terenkripsi (DEK tenant), berlaku hitungan detik, dan dihapus begitu pairing selesai.
 
 ## Alur pesan keluar (API → provider → status)
 

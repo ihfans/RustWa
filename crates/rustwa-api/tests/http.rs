@@ -464,7 +464,7 @@ async fn public_routers_leave_out_admin_and_metrics() {
         assert_eq!(status(&public, d.method.as_str(), d.path).await, 404);
         seen += 1;
     }
-    assert_eq!(seen, 10);
+    assert_eq!(seen, 12);
     for uri in [
         "/metrics",
         "/metrics/",

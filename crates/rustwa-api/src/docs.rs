@@ -121,6 +121,8 @@ use crate::routes::{
         admin::tenants::reactivate,
         admin::quotas::get,
         admin::quotas::update,
+        admin::switches::list,
+        admin::switches::set,
         admin::users::list,
         admin::audit::list,
         admin::audit::verify,

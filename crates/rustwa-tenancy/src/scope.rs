@@ -131,6 +131,8 @@ pub enum PlatformAccess<'a> {
     MailDelivery,
     /// Finding sessions that need a worker, and taking their lease.
     SessionLease,
+    /// Reading the kill switches of the providers.
+    ProviderSwitch,
     /// Finding messages that expired in the queue, and removing old idempotency keys.
     MessageHousekeeping,
     /// Following a link to a media file: its signature names the tenant.
@@ -169,6 +171,7 @@ impl PlatformAccess<'_> {
             PlatformAccess::PasswordReset => "password_reset",
             PlatformAccess::MailDelivery => "mail_delivery",
             PlatformAccess::SessionLease => "session_lease",
+            PlatformAccess::ProviderSwitch => "provider_switch",
             PlatformAccess::MessageHousekeeping => "message_housekeeping",
             PlatformAccess::MediaLink => "media_link",
             PlatformAccess::MediaHousekeeping => "media_housekeeping",

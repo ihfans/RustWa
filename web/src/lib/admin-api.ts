@@ -51,6 +51,25 @@ export interface PlatformUser {
   created_at: string;
 }
 
+/** Kill switch of a provider. It works for a tenant only while both scopes are on. */
+export interface FeatureFlag {
+  key: string;
+  provider: string;
+  scope: string;
+  /** Null for the switch that counts for everybody. */
+  tenant_id: string | null;
+  tenant_name: string | null;
+  enabled: boolean;
+  updated_by: string | null;
+  /** Null when it was never changed. */
+  updated_at: string | null;
+}
+
+export type SwitchChange = { provider: string; enabled: boolean; reason: string } & (
+  | { scope: "global" }
+  | { scope: "tenant"; tenant_id: string }
+);
+
 export const USER_STATUSES = ["active", "disabled"] as const;
 export const USER_QUERY_MAX = 200;
 
@@ -95,6 +114,8 @@ export const adminKeys = {
   tenantSuggestions: ["admin", "tenants", "list", "suggestions"] as const,
   tenant: (id: string) => ["admin", "tenants", "detail", id] as const,
   quotas: (id: string) => ["admin", "tenants", "detail", id, "quotas"] as const,
+  allFlags: ["admin", "flags"] as const,
+  flags: (scope: string) => ["admin", "flags", scope] as const,
   users: (filter: UserFilter) =>
     ["admin", "users", filter.query ?? "", filter.status ?? ""] as const,
   audit: (filter: AuditFilter) =>
@@ -146,6 +167,23 @@ export async function updateQuotas(tenantId: string, change: QuotaChange): Promi
     `/admin/v1/tenants/${encodeURIComponent(tenantId)}/quotas`,
     { method: "PATCH", body: change },
   );
+  return res.data;
+}
+
+/** `scope` is `global`, `tenant` for the switches of all tenants, or a tenant ID. */
+export function fetchFlags(
+  scope: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<Page<FeatureFlag>> {
+  return fetchPage(withQuery("/admin/v1/feature-flags", { scope, cursor }), signal);
+}
+
+export async function setKillSwitch(change: SwitchChange): Promise<FeatureFlag> {
+  const res = await apiRequest<FeatureFlag>("/admin/v1/kill-switch", {
+    method: "POST",
+    body: change,
+  });
   return res.data;
 }
 

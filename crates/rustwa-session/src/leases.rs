@@ -40,7 +40,8 @@ pub(crate) struct Claim {
 }
 
 /// Take the lease of up to `limit` sessions that need a worker: those that are due for a
-/// connection, and those whose worker disappeared.
+/// connection, and those whose worker disappeared. A session that was paused by a kill switch is
+/// not due while one is off; the first look, which tells it why, is not held back.
 pub(crate) async fn claim(
     pool: &PgPool,
     owner: &str,
@@ -66,7 +67,14 @@ pub(crate) async fn claim(
                AND (s.lease_owner IS NOT NULL AND s.lease_expires_at <= now()
                     OR s.lease_owner IS NULL AND s.desired_state = 'running'
                        AND t.status = 'active'
-                       AND (s.next_retry_at IS NULL OR s.next_retry_at <= now()))
+                       AND (s.next_retry_at IS NULL OR s.next_retry_at <= now())
+                       AND NOT (s.last_error_code IS NOT DISTINCT FROM 'PROVIDER_DISABLED'
+                                AND s.last_error_reason IS NOT DISTINCT FROM 'switched_off'
+                                AND EXISTS (
+                                    SELECT 1 FROM feature_flags f
+                                    WHERE f.key = 'provider.' || s.provider_type
+                                      AND (f.tenant_id IS NULL OR f.tenant_id = s.tenant_id)
+                                      AND f.value <> 'true')))
              ORDER BY s.next_retry_at NULLS FIRST, s.id
              LIMIT $3
              FOR UPDATE OF s SKIP LOCKED

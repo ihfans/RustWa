@@ -14,8 +14,9 @@ use rustwa_config::Config;
 use rustwa_core::ErrorCode;
 use rustwa_jobs::{HandlerRegistry, JobContext, JobQueue, Worker, WorkerConfig};
 use rustwa_notifications::Mailer;
+use rustwa_provider::ProviderRegistry;
 use rustwa_provider::sandbox::SandboxProvider;
-use rustwa_provider::{ProviderRegistry, StaticSwitch};
+use rustwa_session::switches::DatabaseSwitch;
 use rustwa_session::{Supervisor, SupervisorConfig};
 use rustwa_storage::setup::{self, EnsureOutcome};
 use rustwa_storage::{DatabaseRole, PgPool, PoolSettings};
@@ -159,8 +160,8 @@ fn job_registry(auth: AuthService, mailer: Option<Mailer>) -> HandlerRegistry {
 }
 
 /// Providers of this instance.
-fn provider_registry(config: &Config) -> ProviderRegistry {
-    let mut registry = ProviderRegistry::new(Arc::new(StaticSwitch::default()));
+fn provider_registry(config: &Config, pool: PgPool) -> ProviderRegistry {
+    let mut registry = ProviderRegistry::new(Arc::new(DatabaseSwitch::new(pool)));
     if config.sandbox_enabled() {
         registry.register(Arc::new(SandboxProvider::default()));
     }
@@ -294,7 +295,7 @@ pub async fn run(config: Config) -> Result<()> {
         keys::check_readable(&pool, master_keys.as_ref(), config.allow_unreadable_keys).await?;
     }
     let kms = master_keys.as_ref().map(|k| k.kms.clone());
-    let providers = Arc::new(provider_registry(&config));
+    let providers = Arc::new(provider_registry(&config, pool.clone()));
     let link_key = master_keys.as_mut().and_then(|k| k.media_link_key.take());
     let media = media::service(&config, pool.clone(), kms.clone(), link_key)?;
     let state = AppState::new(
@@ -548,6 +549,33 @@ mod tests {
         // The test database user creates roles, and is a superuser both locally and in CI.
         let role = DatabaseRole::current(db.pool()).await.unwrap();
         assert!(check_database_role(&role, true).is_err());
+        db.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn the_server_follows_the_switches_in_the_database() {
+        use rustwa_provider::{ProviderType, SessionRef};
+        let db = TestDb::new().await;
+        let app = db.app_pool().await;
+        let session = SessionRef {
+            tenant_id: rustwa_core::new_uuid(),
+            session_id: rustwa_core::new_uuid(),
+        };
+        let registry = provider_registry(&Config::default(), app.clone());
+        let sandbox = ProviderType::Sandbox;
+        registry.check_enabled(sandbox, session).await.unwrap();
+        sqlx::query(
+            "INSERT INTO feature_flags (id, key, scope, value)
+             VALUES (gen_random_uuid(), 'provider.sandbox', 'global', 'false')",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        // Another process, which has not read the switches yet.
+        let registry = provider_registry(&Config::default(), app.clone());
+        let refused = registry.check_enabled(sandbox, session).await.unwrap_err();
+        assert_eq!(refused.reason(), Some("switched_off"));
+        app.close().await;
         db.cleanup().await;
     }
 
