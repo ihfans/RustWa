@@ -1,6 +1,6 @@
 # ADR-0008: Evaluasi `whatsapp-rust` sebagai basis Provider Web (unofficial)
 
-- **Status:** Proposed - adopsi bersyarat; audit kode penuh wajib sebelum Fase 5
+- **Status:** Proposed - adopsi bersyarat; audit statis selesai 2027-01-02 (lihat bagian akhir), masih menunggu Security Owner dan pendapat hukum
 - **Tanggal:** 2026-12-22 (data dikumpulkan hari ini)
 - **Pengambil keputusan:** Tim engineering RustWa; **perlu persetujuan Security Owner (belum ditunjuk)**
 - **Terkait:** ADR-0004, ADR-0005
@@ -28,13 +28,13 @@ Dijalankan 2026-12-22:
 | Versi | Terbaru `0.9.0` (2026-12-18). 12 versi sejak `0.1.0` (2025-10-07); masih **pre-1.0**, minor naik tiap ±1-4 bulan (0.6.0 Mei, 0.7.0 Agu, 0.8.0 30 Nov, 0.9.0 18 Des 2026) → API belum stabil. |
 | Lisensi crate | **MIT** (`Cargo.toml` + file `LICENSE`, "Copyright (c) 2025 João Lucas de Oliveira Lopes"). |
 | Lisensi crate saudara | `wacore`, `wacore-binary`, `wacore-noise`, `wacore-appstate`, `whatsapp-rust-sqlite-storage`, `-tokio-transport`, `-ureq-http-client`: MIT. `waproto`: "MIT AND Apache-2.0". `wacore-libsignal`: **"MIT AND BSD-3-Clause"** - berisi kode aritmetika curve25519 dengan header "Copyright (c) 2016-2021 isis agora lovecruft / Henry de Valence" (BSD-3, `src/curve/LICENSE`). |
-| Lisensi transitif | `cargo metadata` (termasuk dependensi opsional) → semuanya permisif: mayoritas MIT/Apache-2.0, plus BSD-3, ISC, Zlib, Unicode-3.0, Unlicense, **MIT-0** (`borrow-or-share`), **CDLA-Permissive-2.0** (`webpki-roots`, via `ureq`), dan `r-efi` (MIT OR Apache-2.0 OR LGPL-2.1+, bisa dipilih MIT). Tidak ada GPL/AGPL wajib. `deny.toml` RustWa perlu menambah `MIT-0` dan `CDLA-Permissive-2.0` ke allowlist bila provider ini diaktifkan. |
+| Lisensi transitif | `cargo metadata` (termasuk dependensi opsional) → semuanya permisif: mayoritas MIT/Apache-2.0, plus BSD-3, ISC, Zlib, Unicode-3.0, Unlicense, **MIT-0** (`borrow-or-share`), **CDLA-Permissive-2.0** (`webpki-roots`, via `ureq`), dan `r-efi` (MIT OR Apache-2.0 OR LGPL-2.1+, bisa dipilih MIT). Tidak ada GPL/AGPL wajib. `deny.toml` RustWa sudah mengizinkan `MIT-0` dan `CDLA-Permissive-2.0`. |
 | Aktivitas repo | Repo milik organisasi `oxidezap`, dibuat 2025-07-01, push terakhir 2026-12-22, tidak diarsipkan. ±1.270 bintang, 237 fork, 11 issue terbuka. |
 | Maintainer | Sangat terpusat: `jlucaso1` ±2.139 dari ±2.474 kontribusi (~86%); kontributor manusia lain ≤26 commit masing-masing; sisanya bot (Copilot, dependabot, codspeed). **Bus factor ≈ 1.** |
 | Fork yang ada | Crate `wa-rs` 0.2.0 di crates.io ("fork of whatsapp-rust with stable Rust support"). |
 | Toolchain | MSRV (`rust-version`) **1.95**, edition 2024. **Lolos `cargo +1.98.0 check`** dengan fitur default (±1,5 menit). Repo upstream sendiri mem-pin toolchain `1.100.0` untuk pengembangan. |
 | Ukuran | `whatsapp-rust/src` ±475 rb baris `.rs` (termasuk test); `wacore/src` ±302 rb baris; `wacore-libsignal` ±30 rb baris. Pohon dependensi normal (fitur default) ±212 crate unik. Permukaan audit **sangat besar**. |
-| Build script | `wacore`, `waproto`, `wacore-libsignal`, `wacore-binary` punya `build.rs` (menjalankan kode saat build → wajib `cargo-vet`). |
+| Build script | `wacore`, `waproto`, `wacore-libsignal`, `wacore-noise` punya `build.rs` (menjalankan kode saat build → wajib `cargo-vet`). |
 | `unsafe` | `whatsapp-rust/src`: `unsafe` hanya pada allocator penghitung di modul `#[cfg(test)]` (`src/lib.rs`). `wacore-libsignal`: `#![deny(unsafe_code)]` dengan `#[allow(unsafe_code)]` lokal di aritmetika kurva (intrinsik BMI2/AVX2). Baris memuat kata `unsafe` (grep kasar, termasuk komentar): `wacore` 11, `waproto` 5, `wacore-binary` 4, `wacore-appstate` 1, `sqlite-storage` 1, `wacore-noise` 0, `tokio-transport` 0. Belum diverifikasi satu per satu. |
 | Pairing | QR: callback builder `Bot::builder().on_qr_code(|code, timeout| …)`. Kode: `Client::pair_with_code(PairCodeOptions { phone_number, show_push_notification, custom_code, .. })` mengembalikan kode, `cancel_pair_code()` untuk membatalkan. Ada test bernama `pair_code_logs_never_disclose_linking_secrets`. |
 | Persistensi sesi | Trait **`Backend`** (`wacore::store::traits`) = gabungan `SignalStore + AppSyncStore + ProtocolStore + MsgSecretStore + DeviceStore` (±150 metode async di `traits.rs`). Disuntikkan via `with_backend(impl Backend)` / `with_backend_arc(Arc<dyn Backend>)`. Backend bawaan: SQLite (`whatsapp-rust-sqlite-storage`, fitur default `bundled-sqlite` → mengompilasi C SQLite). → **Kita bisa menulis backend PostgreSQL terenkripsi sendiri** (ADR-0004) tanpa file SQLite. |
@@ -97,7 +97,7 @@ Dijalankan 2026-12-22:
 
 **Rantai pasok**
 - [ ] Bandingkan tarball crates.io dengan tag git (rilis reproducible? ada file tambahan?).
-- [ ] Review semua `build.rs` (`wacore`, `waproto`, `wacore-libsignal`, `wacore-binary`) dan proc-macro (`wacore-derive`, `bon`, dll.); tidak ada akses jaringan/FS di luar `OUT_DIR`.
+- [ ] Review semua `build.rs` (`wacore`, `waproto`, `wacore-libsignal`, `wacore-noise`) dan proc-macro (`wacore-derive`, `bon`, dll.); tidak ada akses jaringan/FS di luar `OUT_DIR`.
 - [ ] `cargo vet` untuk seluruh pohon; `cargo audit`; cek advisory GHSA/RustSec terhadap crate ini.
 - [ ] Ukur pohon dependensi dengan fitur minimal; hilangkan yang tidak perlu.
 
@@ -144,3 +144,35 @@ Dijalankan 2026-12-22:
 
 - Tinjau ulang ADR ini saat upstream merilis 1.0, saat terjadi perubahan maintainer, atau setiap 6 bulan.
 - Sumber data: crates.io (`cargo info`, API versions), GitHub API `repos/oxidezap/whatsapp-rust` (+ `/contributors`, `/releases`), source crate yang diunduh lewat `cargo fetch`.
+
+## Hasil audit statis 2027-01-02 (versi 0.9.0)
+
+Hanya membaca source, riwayat git, dan metadata. Tidak ada kode yang dijalankan dan tidak ada pairing, jadi fuzzing, `cargo vet`, `cargo geiger`, performa, reconnect, dan perilaku dengan akun uji belum diperiksa.
+
+### Asal-usul
+
+- `wacore-libsignal` 0.2.0 sampai 0.7.0, `wacore` 0.1.0, dan fork `wa-rs-libsignal` 0.2.0 berisi 31 file dengan header `AGPL-3.0-only` dari Signal, padahal metadatanya MIT. `cargo deny` tidak menangkapnya. **Versi ini dan semua `wa-rs*` tidak boleh dipakai.** (0.4.x disimpulkan, tidak dibuka.)
+- Mesin di 0.8.0 dan 0.9.0 ditulis ulang pada November 2026 ([PR 1842](https://github.com/oxidezap/whatsapp-rust/pull/1842)). Tidak ditemukan isi fungsi yang disalin: 0,08% potongan 25 token sama dengan libsignal resmi, dibanding 0,17% pada `vodozemac` yang independen dan 47,7% pada versi 0.2.0.
+- Belum pasti secara hukum: penulis ulangnya lama memelihara kode AGPL itu, dan bentuk API Signal sebagian besar dipertahankan. Upstream sendiri menyatakan ini bukan sertifikasi clean-room. Butuh pendapat ahli hukum.
+- Commit pertama menyebut proyek ini port dari `whatsmeow` (MPL-2.0), dan jejaknya masih ada di `wacore-appstate` tanpa pemberitahuan MPL. Kewajiban pemberitahuan dan source perlu diperiksa.
+
+### Keamanan
+
+| Temuan | Tingkat |
+| --- | --- |
+| Nomor telepon sendiri tercatat utuh di log tingkat info setiap kali pairing berhasil (`pair.rs:692`), juga tanpa `tracing-pii`; ID grup di beberapa tempat lain | Sedang |
+| `NoiseCertPolicy::DangerSkipCertChainVerify` mematikan verifikasi sertifikat Noise saat program berjalan, tanpa feature flag | Sedang |
+| Unduhan history sync hanya dibatasi 2 GiB oleh klien HTTP | Sedang |
+| Kunci app-state tidak pernah di-`zeroize` dan punya `Debug` biasa | Sedang |
+| Aritmetika kurva (X25519/XEdDSA) dipelihara upstream sendiri; tidak ditemukan audit independen | Sedang |
+| Tidak ada advisory RustSec/GHSA; isi tarball sama dengan tag git; `build.rs` upstream tidak memakai jaringan | Info |
+
+### Syarat tambahan bila diadopsi
+
+1. Pin `=0.9.0`; larang `wacore*` di bawah 0.8.0 dan semua `wa-rs*` di `deny.toml`.
+2. Jangan melihat atau menyalin kode dari 0.7.0 atau yang lebih lama.
+3. CI menolak `danger-skip-tls-verify`, `tracing-pii`, dan pemakaian `DangerSkipCertChainVerify`.
+4. Saring target log upstream, dengan test bahwa nomor telepon tidak pernah muncul.
+5. Batasi sendiri ukuran unduhan history sync dan media.
+
+**Gate tetap berlaku:** Fase 5 belum dimulai. Build distribusi dan produksi menunggu pendapat hukum.
