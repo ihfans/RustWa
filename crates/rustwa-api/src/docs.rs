@@ -10,8 +10,9 @@ use crate::AppState;
 use crate::access::{Access, ApiRoutes};
 use crate::error::{ErrorBody, ErrorEnvelope};
 use crate::routes::{
-    admin, api_keys, audit, auth, conversations, events, invitations, media, messages, mfa,
-    notifications, retention, security, sessions, setup, system, users, webhooks,
+    admin, api_keys, audit, auth, contact_fields, contacts, conversations, events, invitations,
+    media, messages, mfa, notifications, retention, security, sessions, setup, system, tags, users,
+    webhooks,
 };
 
 #[derive(OpenApi)]
@@ -95,6 +96,25 @@ use crate::routes::{
         conversations::list,
         conversations::get,
         conversations::messages,
+        contacts::list,
+        contacts::create,
+        contacts::get,
+        contacts::update,
+        contacts::remove,
+        contacts::add_tags,
+        contacts::remove_tag,
+        contacts::get_settings,
+        contacts::update_settings,
+        contact_fields::list,
+        contact_fields::create,
+        contact_fields::get,
+        contact_fields::update,
+        contact_fields::remove,
+        tags::list,
+        tags::create,
+        tags::get,
+        tags::update,
+        tags::remove,
         events::tenant,
         events::session,
         webhooks::list,
@@ -151,6 +171,7 @@ use crate::routes::{
         (name = "messages", description = "Sending messages and following them"),
         (name = "media", description = "Files to send, and files that were received"),
         (name = "conversations", description = "Chats with a person or a group"),
+        (name = "contacts", description = "People a workspace knows, with tags and custom fields. Consent is shown but cannot be set here"),
         (name = "events", description = "Live events over SSE"),
         (name = "webhooks", description = "Signed delivery of events to your own server. `X-RustWa-Signature` is `v1=` and the hex HMAC-SHA256 of `{X-RustWa-Timestamp}.{X-RustWa-Event-Id}.{body}` under the secret, twice and separated by a comma while a secret is being rotated. Delivery is at least once and in no particular order"),
         (name = "notifications", description = "Alerts about sessions and webhooks: an inbox, and channels to email and Telegram"),

@@ -25,6 +25,17 @@ fn expected() -> BTreeMap<&'static str, &'static [&'static str]> {
     const KEYS: &[&str] = &["owner", "admin", "developer"];
     const SESSION_READ: &[&str] = &["owner", "admin", "developer", "marketer", "agent", "viewer"];
     const MESSAGES: &[&str] = &["owner", "admin", "developer", "agent"];
+    const CONTACT_READ: &[&str] = &[
+        "owner",
+        "admin",
+        "developer",
+        "marketer",
+        "agent",
+        "approver",
+        "viewer",
+    ];
+    const CONTACT_WRITE: &[&str] = &["owner", "admin", "marketer", "agent"];
+    const CONTACT_MANAGE: &[&str] = &["owner", "admin", "marketer"];
     const READ: &[&str] = &[
         "platform_owner",
         "platform_admin",
@@ -72,6 +83,25 @@ fn expected() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("GET /v1/conversations", MESSAGES),
         ("GET /v1/conversations/{id}", MESSAGES),
         ("GET /v1/conversations/{id}/messages", MESSAGES),
+        ("GET /v1/contacts", CONTACT_READ),
+        ("POST /v1/contacts", CONTACT_WRITE),
+        ("GET /v1/contacts/{id}", CONTACT_READ),
+        ("PATCH /v1/contacts/{id}", CONTACT_WRITE),
+        ("DELETE /v1/contacts/{id}", USERS),
+        ("POST /v1/contacts/{id}/tags", CONTACT_WRITE),
+        ("DELETE /v1/contacts/{id}/tags/{tag_id}", CONTACT_WRITE),
+        ("GET /v1/contact-settings", CONTACT_READ),
+        ("PATCH /v1/contact-settings", CONTACT_MANAGE),
+        ("GET /v1/contact-fields", CONTACT_READ),
+        ("POST /v1/contact-fields", CONTACT_MANAGE),
+        ("GET /v1/contact-fields/{id}", CONTACT_READ),
+        ("PATCH /v1/contact-fields/{id}", CONTACT_MANAGE),
+        ("DELETE /v1/contact-fields/{id}", CONTACT_MANAGE),
+        ("GET /v1/tags", CONTACT_READ),
+        ("POST /v1/tags", CONTACT_MANAGE),
+        ("GET /v1/tags/{id}", CONTACT_READ),
+        ("PATCH /v1/tags/{id}", CONTACT_MANAGE),
+        ("DELETE /v1/tags/{id}", CONTACT_MANAGE),
         ("GET /v1/events", SESSION_READ),
         ("GET /v1/sessions/{id}/events", SESSION_READ),
         ("GET /v1/webhooks", KEYS),
@@ -161,6 +191,8 @@ fn key_routes(route: &str) -> bool {
             " /v1/messages",
             " /v1/media",
             " /v1/conversations",
+            " /v1/contact",
+            " /v1/tags",
             " /v1/webhooks",
             " /v1/notification-channels",
         ]
@@ -194,6 +226,12 @@ fn concrete(d: &RouteDecl) -> String {
         IdPrefix::Media
     } else if d.path.starts_with("/v1/conversations/") {
         IdPrefix::Conversation
+    } else if d.path.starts_with("/v1/contacts/") {
+        IdPrefix::Contact
+    } else if d.path.starts_with("/v1/contact-fields/") {
+        IdPrefix::ContactField
+    } else if d.path.starts_with("/v1/tags/") {
+        IdPrefix::Tag
     } else if d.path.starts_with("/v1/webhooks/") {
         IdPrefix::Webhook
     } else if d.path.starts_with("/v1/notification-channels/") {
@@ -209,6 +247,7 @@ fn concrete(d: &RouteDecl) -> String {
     d.path
         .replace("{id}", &common::ref_id(prefix, new_uuid()))
         .replace("{delivery_id}", &delivery)
+        .replace("{tag_id}", &common::ref_id(IdPrefix::Tag, new_uuid()))
 }
 
 #[tokio::test]
@@ -311,8 +350,11 @@ async fn sensitive_routes_need_step_up() {
     let expected = [
         "DELETE /v1/auth/passkeys/{id}",
         "DELETE /v1/auth/totp",
+        "DELETE /v1/contact-fields/{id}",
+        "DELETE /v1/contacts/{id}",
         "DELETE /v1/notification-channels/{id}",
         "DELETE /v1/sessions/{id}",
+        "DELETE /v1/tags/{id}",
         "DELETE /v1/webhooks/{id}",
         "PATCH /admin/v1/tenants/{id}/quotas",
         "PATCH /v1/retention/settings",

@@ -48,6 +48,8 @@ pub enum IdPrefix {
     /// Request for temporary platform rights.
     AccessRequest,
     AccessGrant,
+    Tag,
+    ContactField,
 }
 
 impl IdPrefix {
@@ -78,6 +80,8 @@ impl IdPrefix {
         IdPrefix::Approval,
         IdPrefix::AccessRequest,
         IdPrefix::AccessGrant,
+        IdPrefix::Tag,
+        IdPrefix::ContactField,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -108,6 +112,8 @@ impl IdPrefix {
             IdPrefix::Approval => "apr",
             IdPrefix::AccessRequest => "arq",
             IdPrefix::AccessGrant => "agr",
+            IdPrefix::Tag => "tag",
+            IdPrefix::ContactField => "fld",
         }
     }
 

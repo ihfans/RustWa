@@ -156,6 +156,37 @@ fn seed_sql(table: &str) -> &'static str {
             "INSERT INTO approvals (id, tenant_id, action, payload, reason, requested_by, expires_at)
              VALUES ($3, $1, 'test', '{}', 'x', $2, now() + interval '1 hour')"
         }
+        "contact_settings" => {
+            "INSERT INTO contact_settings (tenant_id, default_country)
+             SELECT $1, 'ID' WHERE $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
+        }
+        "contacts" => {
+            "INSERT INTO contacts (id, tenant_id, phone_e164, source)
+             SELECT $3, $1, '+6281234567890', 'manual' WHERE $2::uuid IS NOT NULL"
+        }
+        "contact_identities" => {
+            "INSERT INTO contact_identities (id, tenant_id, contact_id, type, value)
+             SELECT $3, $1, id, 'phone_e164', phone_e164 FROM contacts
+             WHERE tenant_id = $1 AND $2::uuid IS NOT NULL"
+        }
+        "contact_search_terms" => {
+            "INSERT INTO contact_search_terms (tenant_id, contact_id, term)
+             SELECT $1, id, 'x' FROM contacts
+             WHERE tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
+        }
+        "contact_field_definitions" => {
+            "INSERT INTO contact_field_definitions (id, tenant_id, key, label, type)
+             SELECT $3, $1, 'k', 'K', 'text' WHERE $2::uuid IS NOT NULL"
+        }
+        "tags" => {
+            "INSERT INTO tags (id, tenant_id, name)
+             SELECT $3, $1, 't' WHERE $2::uuid IS NOT NULL"
+        }
+        "contact_tags" => {
+            "INSERT INTO contact_tags (tenant_id, contact_id, tag_id)
+             SELECT $1, c.id, t.id FROM contacts c JOIN tags t USING (tenant_id)
+             WHERE tenant_id = $1 AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL"
+        }
         "session_incidents" => {
             "INSERT INTO session_incidents (session_id, tenant_id, down_since)
              SELECT $3, $1, now() WHERE $2::uuid IS NOT NULL"
@@ -198,6 +229,9 @@ async fn world() -> World {
         "message_attempts",
         "webhooks",
         "webhook_deliveries",
+        "contact_identities",
+        "contact_search_terms",
+        "contact_tags",
     ];
     tables.sort_by_key(|t| last.iter().position(|l| l == t).map_or(0, |i| i + 1));
     let mut ids = Vec::new();

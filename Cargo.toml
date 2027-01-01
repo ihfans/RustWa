@@ -32,6 +32,7 @@ rustwa-provider = { path = "crates/rustwa-provider" }
 rustwa-events = { path = "crates/rustwa-events" }
 rustwa-media = { path = "crates/rustwa-media" }
 rustwa-messaging = { path = "crates/rustwa-messaging" }
+rustwa-contacts = { path = "crates/rustwa-contacts" }
 rustwa-session = { path = "crates/rustwa-session" }
 rustwa-webhooks = { path = "crates/rustwa-webhooks" }
 rustwa-alerts = { path = "crates/rustwa-alerts" }
@@ -65,6 +66,13 @@ uuid = { version = "1.29", features = ["v7", "serde"] }
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 url = "2.5.9"
 ipnet = "2.12.3"
+# Metadata of libphonenumber, compiled in.
+rlibphonenumber = { version = "2.2.23", default-features = false, features = [
+    "builtin_metadata",
+    "global_static",
+    "protox",
+    "regex",
+] }
 
 # --- outgoing HTTP ---
 # Without redirects, proxies, cookies, or decompression; see rustwa-webhooks.

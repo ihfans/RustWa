@@ -260,13 +260,17 @@ Belum ada tabel khusus untuk ini, tetapi `whatsapp-rust` membutuhkan penerapan t
 
 ## Fase 6 - Kontak, kampanye, template, jadwal, otomasi (MVP)
 
+Sudah ada: `contacts`, `contact_identities`, `contact_search_terms`, `contact_settings`, `contact_field_definitions`, `tags`, dan `contact_tags`. Tabel lainnya masih rencana.
+
 | Tabel | Milik tenant | Kolom kunci / sensitif | Indeks/constraint |
 | --- | --- | --- | --- |
-| `contacts` | 🔒 | `phone_e164` (nullable), `wa_id`, `name`, `email`, `consent_status`, `status`, `custom_fields` (jsonb tervalidasi), `deleted_at` | **unique parsial (`tenant_id`, `phone_e164`) WHERE `phone_e164` IS NOT NULL AND `deleted_at` IS NULL**; (`tenant_id`, `updated_at`) |
-| `contact_identities` | 🔒 | `contact_id`, `type` (phone_e164/wa_id/bsuid/username/email/external), `value`, `provider`, `verified_at` | **unique (`tenant_id`, `type`, `value`)** - pencocokan pesan masuk & dedupe impor |
-| `contact_field_definitions` | 🔒 | `key`, `label`, `type`, `options`, `required` | unique (`tenant_id`, `key`) |
+| `contacts` | 🔒 | `phone_e164` dan `email` (salinan identitas, nullable), `name`, `nickname`, `company`, `job_title`, `country`, `city`, `locale`, `timezone` + `timezone_guessed`, `birthday`, `encrypted_notes` 🔐, `source`, `status` (active/blocked/invalid), `consent_status`, `custom_fields` (jsonb, ID definisi → nilai), `deleted_at` | **unique parsial (`tenant_id`, `phone_e164`) WHERE `phone_e164` IS NOT NULL AND `deleted_at` IS NULL**; (`tenant_id`, `id`) dan (`tenant_id`, `status`, `id`) untuk yang tidak dihapus |
+| `contact_identities` | 🔒 | `contact_id`, `type` (phone_e164/wa_id/bsuid/username/email/external), `value`, `provider` (hanya `external`: sistem asal) | **unique (`tenant_id`, `type`, `value`, `provider`) NULLS NOT DISTINCT**. Dihapus saat kontak dihapus, agar nomornya bisa dipakai lagi |
+| `contact_search_terms` | 🔒 | `term` (kolasi `C`), `contact_id` | PK (`tenant_id`, `term`, `contact_id`). Awal kata dari nama, nomor, email, username; alasannya di [ADR-0010](../adr/0010-contact-data-encryption.md) |
+| `contact_settings` | 🔒 | `default_country` | PK `tenant_id`. Tanpa baris: memakai `tenants.country` |
+| `contact_field_definitions` | 🔒 | `key`, `label`, `type` (text/number/date/choice/boolean), `options`, `required` | unique (`tenant_id`, `key`); paling banyak 50 per tenant |
 | `tags` | 🔒 | `name`, `color` | unique (`tenant_id`, lower(`name`)) |
-| `contact_tags` | 🔒 | `contact_id`, `tag_id` | PK (`tenant_id`, `contact_id`, `tag_id`) |
+| `contact_tags` | 🔒 | `contact_id`, `tag_id` | PK (`tenant_id`, `contact_id`, `tag_id`); (`tenant_id`, `tag_id`, `contact_id`) |
 | `segments` | 🔒 | `type` (dynamic/static), `filter_definition`, `cached_count` | - |
 | `segment_members` | 🔒 | `segment_id`, `contact_id` (segmen statis) | PK (`tenant_id`, `segment_id`, `contact_id`) |
 | `consent_records` | 🔒 | `contact_id`, `status`, `source`, `evidence`, `actor_id` | append-only; (`tenant_id`, `contact_id`, `created_at`) |
@@ -289,6 +293,7 @@ Belum ada tabel khusus untuk ini, tetapi `whatsapp-rust` membutuhkan penerapan t
 erDiagram
   CONTACTS ||--o{ CONTACT_IDENTITIES : identitas
   CONTACTS ||--o{ CONTACT_TAGS : diberi
+  CONTACTS ||--o{ CONTACT_SEARCH_TERMS : "ditemukan lewat"
   TAGS ||--o{ CONTACT_TAGS : label
   SEGMENTS ||--o{ SEGMENT_MEMBERS : statis
   CONTACTS ||--o{ SEGMENT_MEMBERS : anggota
@@ -312,6 +317,7 @@ erDiagram
     text name
     text consent_status
     text status
+    bytea encrypted_notes "enc"
     jsonb custom_fields
     timestamptz deleted_at
   }
@@ -377,7 +383,7 @@ erDiagram
 | `encryption_keys.wrapped_dek` | Dibungkus KEK |
 | `messages.encrypted_payload`, `messages.encrypted_sender_name`, `conversations.encrypted_display_name`, `idempotency_keys.encrypted_request_hash`, `idempotency_keys.encrypted_response` | 🔐 DEK tenant (`messages`), selalu aktif ([ADR-0009](../adr/0009-content-encryption-retention.md)). Kolom plaintext lama hanya dibaca sampai worker selesai mengenkripsinya |
 | `media_files.encrypted_file_name` dan isi file | 🔐 DEK tenant (`media`), selalu aktif |
-| Field kontak sensitif | 🔐 rencana, belum ada; butuh blind index bila perlu dicari |
+| `contacts.encrypted_notes` | 🔐 DEK tenant (`contacts`). Kolom kontak lainnya **terbaca**, juga di dump dan backup ([ADR-0010](../adr/0010-contact-data-encryption.md)) |
 | `users.password_hash` | Argon2id |
 | `api_keys.key_hash`, `scim_tokens.token_hash`, `instance_setup.token_hash` | Hash (SHA-256/HMAC) - token berentropi tinggi |
 

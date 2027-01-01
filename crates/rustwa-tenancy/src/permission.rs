@@ -47,6 +47,8 @@ string_enum! {
         ContactImport => "contact.import",
         ContactExport => "contact.export",
         ContactDelete => "contact.delete",
+        /// Custom fields and settings that all contacts share.
+        ContactManage => "contact.manage",
         SegmentManage => "segment.manage",
         TagManage => "tag.manage",
         CampaignRead => "campaign.read",
@@ -164,6 +166,7 @@ impl TenantRole {
                 P::ContactRead,
                 P::ContactWrite,
                 P::ContactImport,
+                P::ContactManage,
                 P::SegmentManage,
                 P::TagManage,
                 P::CampaignRead,

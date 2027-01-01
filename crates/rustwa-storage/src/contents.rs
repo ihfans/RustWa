@@ -17,6 +17,8 @@ use crate::encryption_keys::{self, EncryptionKeyError};
 pub const PURPOSE_MESSAGES: &str = "messages";
 /// DEK purpose for media files and their names.
 pub const PURPOSE_MEDIA: &str = "media";
+/// DEK purpose for notes about contacts.
+pub const PURPOSE_CONTACTS: &str = "contacts";
 
 /// Where contents live. Together with the tenant and the row it is bound into the ciphertext.
 #[derive(Debug, Clone, Copy)]

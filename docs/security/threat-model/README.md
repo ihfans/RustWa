@@ -47,3 +47,4 @@
 | 0.1 | 2026-12-22 | Draf awal Fase 0 | - (Security Owner belum ditunjuk) |
 | 0.2 | 2026-12-24 | Envelope encryption, hash chain dan checkpoint audit; ancaman T-CRY-* dan batas crypto-shredding | - (Security Owner belum ditunjuk) |
 | 0.3 | 2026-12-24 | Lapisan provider, sandbox, tabel `provider_accounts` dan `sessions`; ancaman T-PRV-* | - (Security Owner belum ditunjuk) |
+| 0.4 | 2027-01-02 | Kontak, identitas, field kustom, dan tag; ancaman T-CON-* | - (Security Owner belum ditunjuk) |

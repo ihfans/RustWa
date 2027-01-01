@@ -4,6 +4,8 @@ pub mod admin;
 pub mod api_keys;
 pub mod audit;
 pub mod auth;
+pub mod contact_fields;
+pub mod contacts;
 pub mod conversations;
 pub mod events;
 pub mod invitations;
@@ -16,6 +18,7 @@ pub mod security;
 pub mod sessions;
 pub mod setup;
 pub mod system;
+pub mod tags;
 pub mod users;
 pub mod webhooks;
 
@@ -46,6 +49,9 @@ pub fn public(state: &AppState) -> ApiRoutes {
         .merge(messages::routes(state))
         .merge(media::routes(state))
         .merge(conversations::routes(state))
+        .merge(contacts::routes(state))
+        .merge(contact_fields::routes(state))
+        .merge(tags::routes(state))
         .merge(events::routes(state))
         .merge(webhooks::routes(state))
         .merge(notifications::routes(state))

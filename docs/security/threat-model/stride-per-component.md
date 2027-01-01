@@ -190,6 +190,20 @@ Keputusan desain: [ADR-0005](../../adr/0005-provider-abstraction-capability-mode
 | T-NT-3 | I | Channel diarahkan ke alamat pihak ketiga | S/S | Izin `notification.manage`, step-up di dashboard, audit log, jeda uji 30 detik (ada). **Sisa:** API key dengan izin itu tidak butuh step-up untuk membuat atau mengubah kanal, dan alamat email disimpan tanpa enkripsi |
 | T-NT-4 | D | Semua worker mati, jadi tidak ada peringatan | S/T | Lease basi terdeteksi oleh worker lain (ada, teruji). **Sisa:** pemantauan worker dari luar tetap tugas operator |
 
+## 8b. Kontak
+
+| ID | STRIDE | Ancaman | K/D | Mitigasi |
+| --- | --- | --- | --- | --- |
+| T-CON-1 | I | Nama, nomor, dan email kontak terbaca dari dump atau backup database | S/T | Hanya catatan bebas yang terenkripsi (ada, teruji). **Sisa:** kolom lainnya terbaca karena harus bisa dicari (ADR-0010); bergantung pada enkripsi disk dan backup oleh operator |
+| T-CON-2 | E | Membaca atau mengubah kontak, tag, atau field tenant lain lewat ID | R/K | Scoping tenant + RLS + FK komposit; ID tenant lain diperlakukan sama dengan ID yang tidak ada (ada, teruji) |
+| T-CON-3 | I | Data kontak bocor lewat log, error, atau audit log | S/T | Error hanya nama field dan alasan, audit hanya ID dan nama field, tipe data kontak tanpa `Debug` (ada, teruji untuk error dan audit) |
+| T-CON-4 | I | API key yang hanya boleh menulis mencari tahu siapa yang terdaftar | S/S | Mengubah kontak juga butuh `contact.read` (ada, teruji). **Sisa:** membuat kontak yang sudah ada menjawab 409 dengan ID-nya, jadi keberadaan nomor bisa diketahui; batas laju memperlambatnya |
+| T-CON-5 | T | Consent dipalsukan lewat API biasa | S/T | `consent_status` selalu mulai `unknown` dan tidak bisa diisi (ada, teruji). **Sisa:** menghapus lalu membuat ulang kontak mengembalikannya ke `unknown`; harus diselesaikan bersama pencatatan opt-out |
+| T-CON-6 | I | Orang dalam menyalin seluruh kontak halaman demi halaman | S/T | Permission `contact.read`, batas laju. **Sisa:** tidak ada deteksi pembacaan massal |
+| T-CON-7 | D | Data raksasa atau pencarian mahal memperlambat database | S/S | Batas panjang, jumlah field, tag, identitas, dan kata pencarian; pencarian lewat indeks (ada, teruji) |
+| T-CON-8 | I | Kontak yang sudah dihapus masih tersimpan | S/S | Tidak bisa dibaca lewat API (ada, teruji). **Sisa:** barisnya tetap ada sampai penghapusan permanen dibangun |
+| T-CON-9 | T | Kontak, tag, atau field terhapus tidak sengaja | S/S | Step-up untuk orang, token konfirmasi untuk API key, audit (ada, teruji) |
+
 ## 9. Impor / ekspor kontak
 
 | ID | STRIDE | Ancaman | K/D | Mitigasi |
